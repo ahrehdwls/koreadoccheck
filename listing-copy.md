@@ -32,8 +32,10 @@ stored. Note: checksum validity does not prove a business exists or is active.
 korea, document-check, vat, business-number, pii-redaction
 
 ## 가격
-$0.01 USDC / call (x402 exact). Free sample: POST /v1/sample (summary only,
-text up to 2000 chars).
+$0.01 USDC / call (x402 exact, Base mainnet eip155:8453). Free sample:
+POST /v1/sample (summary only, text up to 2000 chars). Directory probe:
+GET/HEAD /v1/check returns the 402 payment requirements (accepts in header
+and body) without charge.
 
 ## 입력 예시
 {"text": "견적서\n사업자등록번호 123-45-67891\n공급가액 1,000,000원\n부가세 100,000원\n합계금액 1,100,000원\n발행일 2026-12-19", "reference_date": "2026-12-19"}

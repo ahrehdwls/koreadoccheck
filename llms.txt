@@ -18,10 +18,13 @@ active, and results are format/arithmetic checks, not tax or legal advice.
 
 - POST /v1/sample — free. Summary and findings only, text up to 2000 chars.
   Body: {"text": "...", "reference_date": "2026-12-19"} (reference_date optional)
-- POST /v1/check — paid, $0.01 USDC per call via x402 (exact scheme).
-  Full result including redacted_text. Unpaid requests receive HTTP 402 with a
-  PAYMENT-REQUIRED header; retry with a PAYMENT-SIGNATURE header to pay.
-  Text up to 20000 chars.
+- POST /v1/check — paid, $0.01 USDC per call via x402 (exact scheme) on
+  Base mainnet (eip155:8453). Full result including redacted_text. Unpaid
+  requests receive HTTP 402 with a PAYMENT-REQUIRED header and the same
+  payload (including accepts) in the JSON body; retry with a
+  PAYMENT-SIGNATURE header to pay. Text up to 20000 chars.
+- GET or HEAD /v1/check — directory probe. Returns the same HTTP 402 payment
+  requirements without charge. Payment is accepted on POST only.
 - GET /v1/pricing — pricing and limits as JSON.
 - GET /openapi.json — OpenAPI 3.1 specification.
 - GET /health — health probe.

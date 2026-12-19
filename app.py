@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from config import (DESCRIPTION, EXAMPLE_INPUT, INPUT_SCHEMA, OUTPUT_EXAMPLE,
                     OUTPUT_SCHEMA, TAGS, Config, load_config)
 from core import check_document
+from probe import DirectoryProbeMiddleware
 
 BASE = Path(__file__).parent
 cfg: Config = load_config()  # raises ConfigError -> process refuses to start
@@ -95,7 +96,7 @@ app.add_middleware(_middleware_cls, routes=_routes, server=_server)
 # Guard added last => outermost: size/rate limits run before payment.
 @app.middleware("http")
 async def guard(request: Request, call_next):
-    if request.method == "POST":
+    if request.method == "POST" and not request.scope.get("koreadoccheck_probe"):
         length = int(request.headers.get("content-length") or 0)
         if length > cfg.max_body_bytes:
             return JSONResponse({"error": "body_too_large"}, status_code=413)
@@ -111,6 +112,9 @@ async def guard(request: Request, call_next):
     return await call_next(request)
 
 
+# Outermost: directory GET/HEAD probes get the same 402 quote as an unpaid
+# POST, and every 402 body mirrors the PAYMENT-REQUIRED payload (accepts).
+app.add_middleware(DirectoryProbeMiddleware)
 
 
 async def _read_text(request: Request, max_chars: int):

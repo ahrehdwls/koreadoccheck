@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Validate a deployed KoreaDocCheck endpoint without paying.
 
-Checks /health, free /v1/sample, and that unpaid POST /v1/check returns
-402 with a decodable PAYMENT-REQUIRED header carrying bazaar discovery
-metadata. Usage: python3 scripts/validate_endpoint.py https://your-host
+Checks /health, free /v1/sample, that unpaid POST /v1/check returns 402
+with a decodable PAYMENT-REQUIRED header carrying bazaar discovery
+metadata, and that directory GET/HEAD probes on /v1/check return the same
+402 with `accepts` mirrored in the JSON body.
+Usage: python3 scripts/validate_endpoint.py https://your-host
 """
 import base64
 import json
@@ -44,10 +46,15 @@ def main() -> int:
     if status != 200 or not json.loads(body).get("sample"):
         failures.append("sample")
 
-    status, headers, _ = call(base, "POST", "/v1/check", EXAMPLE)
+    status, headers, body = call(base, "POST", "/v1/check", EXAMPLE)
     print(f"POST /v1/check (unpaid) -> {status}")
     if status != 402:
         failures.append("check_not_402")
+    try:
+        if not json.loads(body).get("accepts"):
+            failures.append("post_402_body_missing_accepts")
+    except Exception:
+        failures.append("post_402_body_not_json")
     header = headers.get("PAYMENT-REQUIRED")
     if not header:
         failures.append("missing_PAYMENT-REQUIRED")
@@ -64,6 +71,23 @@ def main() -> int:
             failures.append("missing_bazaar_discovery")
         else:
             print("bazaar discovery metadata: present")
+
+    # Directory probes: GET/HEAD must return the same 402 quote, not 405.
+    for method in ("GET", "HEAD"):
+        status, headers, body = call(base, method, "/v1/check")
+        print(f"{method} /v1/check (probe) -> {status}")
+        if status != 402 or not headers.get("PAYMENT-REQUIRED"):
+            failures.append(f"{method.lower()}_probe_not_402")
+        elif method == "GET":
+            try:
+                probe_accepts = json.loads(body).get("accepts") or []
+                if not probe_accepts:
+                    failures.append("get_probe_body_missing_accepts")
+                else:
+                    print("probe accepts:", json.dumps(probe_accepts[0],
+                                                        ensure_ascii=False))
+            except Exception:
+                failures.append("get_probe_body_not_json")
 
     for path in ("/llms.txt", "/openapi.json", "/terms", "/privacy", "/v1/pricing"):
         status, _, _ = call(base, "GET", path)

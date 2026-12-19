@@ -83,13 +83,22 @@
 
 - [x] mok: 수령 지갑 생성, 주소 제공 (2026-12-19, Base/EVM 공개 주소 `0x8b1DBde7f7b6f9A11227dc96Ad5d0C30baB59FF9`)
 - [x] mok: Coinbase CDP 계정 개설, API 키 ID·시크릿 발급 (2026-12-19, 시크릿은 mok 보관)
-- [ ] mok: Render 계정 개설(또는 GitHub 연동), `render.yaml` Blueprint 배포 승인
-- [ ] 대시보드에 비밀값 입력: `X402_PAY_TO`, `CDP_API_KEY_ID`,
+- [x] mok: Render 계정 개설(또는 GitHub 연동), `render.yaml` Blueprint 배포 승인 (2026-12-19 완료, https://koreadoccheck.onrender.com 테스트넷 Live)
+  - GitHub 저장소 준비 완료 (2026-12-19): https://github.com/ahrehdwls/koreadoccheck (파일 20개 업로드, 최신 커밋 0868a30)
+- [x] 대시보드에 비밀값 입력: `X402_PAY_TO`, `CDP_API_KEY_ID`,
       `CDP_API_KEY_SECRET`, `PUBLIC_BASE_URL` (테스트넷 설정으로 먼저 배포)
-- [ ] 공개 URL에서 `scripts/validate_endpoint.py` 통과 확인
-- [ ] 테스트넷 결제 1건(`scripts/testnet_check.py`) 정산 확인
+- [x] 공개 URL에서 `scripts/validate_endpoint.py` 통과 확인 (2026-12-19, 402·Bazaar 메타데이터 확인)
+- [x] 테스트넷 결제 1건(`scripts/testnet_check.py`) 정산 확인 (2026-12-19)
+  - 결제 지갑(버리는 테스트넷 전용): `0xEE9ef4B47d7f2253CB1fDA2E3Df690E19613454B`
+  - faucet: Run402 공개 faucet에서 Base Sepolia 테스트 USDC 0.25 수령
+    (입금 tx `0x440b9378fa89e062cb6e9f9fdb66ffff0e4087f4c44f6a1c250d80e945f404fb`)
+  - 라이브 URL 결제: HTTP 200, 정산 성공, 0.01 테스트 USDC가 수령 주소로 이동
+    (정산 tx `0xd2acffa87da328ac952fe2ec717cd017be7d3a1aa9381c1a430ddee3c0698a7f`,
+    https://sepolia.basescan.org/tx/0xd2acffa87da328ac952fe2ec717cd017be7d3a1aa9381c1a430ddee3c0698a7f)
+  - 테스트넷이라 실제 수익 아님, 장부 변경 없음. 결제 지갑 개인키는 검증 후 폐기.
 - [ ] 약관·개인정보 초안에 운영자 정보 채우고 게시 승인
-- [ ] mok 승인 후 메인넷 전환 + 실결제 1건으로 Bazaar 색인 촉발
+- [x] mok 승인 후 메인넷 전환 (2026-12-19, eip155:8453 Live, 402 검증 완료)
+- [ ] 실결제 1건으로 Bazaar 색인 촉발
 - [ ] Agentic Market에서 listing 확인, 30일 내 정산이 없으면 색인에서
       빠지므로 유료 호출 추적 시작
 - [ ] 사업자등록·세금 신고 체계와 USDC 현금화 경로 결정
@@ -102,3 +111,19 @@
   연 단위 비용이 들어 수요 확인 후 결정.
 - 테스트넷 검증: $0 (faucet USDC).
 - 메인넷 첫 정산: 자기 지갑으로 $0.01 이동 + 가스비는 facilitator 부담 구조.
+
+## 디렉터리 프로브 대응 (2026-12-20, 배포 대기)
+
+x402dash 등록 거부(GET 프로브 405, 402 본문에 accepts 없음)와 Agent402
+listing의 테스트넷 표시를 고쳤다. 아직 GitHub 업로드/Render 배포 전이다.
+
+- GET/HEAD `/v1/check` 무결제 프로브는 무결제 POST 견적으로 변환돼 동일한
+  402(PAYMENT-REQUIRED 헤더 + 본문 accepts 미러링)를 반환한다. 결제 서명이
+  붙은 GET/HEAD는 과금 없이 405로 거부한다.
+- `service-metadata.json`/`openapi.json`/`llms.txt`/`listing-copy.md`에서
+  테스트넷(eip155:84532)을 제거하고 Base 메인넷(eip155:8453) 기준으로 정리.
+- 테스트 26개 전부 통과, 실제 x402 SDK 로컬 통합 확인(GET/HEAD/POST 402,
+  본문 accepts 일치, 무료 샘플 정상).
+- 변경 파일: `probe.py`(신규), `app.py`, `config.py`,
+  `service-metadata.json`, `openapi.json`, `llms.txt`, `listing-copy.md`,
+  `scripts/validate_endpoint.py`, `tests/test_probe.py`(신규), `DEPLOYMENT.md`.

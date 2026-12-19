@@ -91,7 +91,7 @@ def load_config(env: dict | None = None) -> Config:
     get = lambda k, d="": (env.get(k) or d).strip()
 
     provider = get("FACILITATOR_PROVIDER", "cdp").lower()
-    network = get("X402_NETWORK", TESTNET)
+    network = get("X402_NETWORK", MAINNET)
     allow_mainnet = get("ALLOW_MAINNET", "false").lower() in ("1", "true", "yes")
     pay_to = get("X402_PAY_TO")
     key_id = get("CDP_API_KEY_ID")
