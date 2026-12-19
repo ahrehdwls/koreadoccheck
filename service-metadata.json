@@ -1,13 +1,13 @@
 {
-  "category": "data-validation",
+  "category": "developer-tools",
   "data_handling": "Document text is processed in memory and not stored. Usage logs keep only timestamp, endpoint, character count, a truncated SHA-256 hash, and payment outcome.",
-  "description": "Deterministic Korean tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key): business document check, structured extraction, Korean text utilities (josa, amount words, metrics), and Korean business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active.",
+  "description": "Deterministic tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key). General-purpose: HTML to Markdown, LLM JSON repair with schema validation, CSV preflight. Korean niche: business document check, structured extraction, Korean text utilities, business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active.",
   "endpoints": [
     {
       "method": "POST",
       "paid": false,
       "path": "/v1/sample",
-      "summary": "Free summary/counts sample; pass service=check|extract|korean-text|business-days"
+      "summary": "Free summary/counts sample; pass service=check|extract|korean-text|business-days|html-to-markdown|json-fix|csv-check"
     },
     {
       "method": "POST",
@@ -27,14 +27,14 @@
       "method": "POST",
       "paid": true,
       "path": "/v1/korean-text",
-      "price_usd": "0.005",
+      "price_usd": "0.002",
       "summary": "Korean text utilities for agents generating Korean: josa (particle) attachment by batchim rules (은/는, 이/가, 을/를, 으로/로 incl. rieul exception), contract-style amount in Korean words (금일백일십만원정), character and UTF-8/EUC-KR byte counts, and number formatting. Deterministic, no LLM. Free sample at POST /v1/sample with service=korean-text."
     },
     {
       "method": "POST",
       "paid": true,
       "path": "/v1/business-days",
-      "price_usd": "0.005",
+      "price_usd": "0.002",
       "summary": "Korean business-day arithmetic using confirmed public holidays incl. substitute holidays (2026-2027): check a date, add/subtract N business days, count business days in a range, or adjust to the next/previous business day. Unconfirmed years are refused, never guessed. Free sample at POST /v1/sample with service=business-days."
     },
     {
@@ -96,6 +96,45 @@
       "paid": false,
       "path": "/health",
       "summary": "Health probe"
+    },
+    {
+      "method": "POST",
+      "paid": true,
+      "path": "/v1/html-to-markdown",
+      "price_usd": "0.002",
+      "summary": "Convert supplied HTML into clean Markdown, plain text, title/description metadata, heading outline, links, images and tables, stripping scripts, navigation and hidden elements. No URL is fetched, so it is safe for pages your agent already retrieved. Returns an estimated token reduction. Free sample at POST /v1/sample with service=html-to-markdown."
+    },
+    {
+      "method": "GET",
+      "paid": false,
+      "path": "/v1/html-to-markdown",
+      "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
+    },
+    {
+      "method": "POST",
+      "paid": true,
+      "path": "/v1/json-fix",
+      "price_usd": "0.001",
+      "summary": "Repair common LLM JSON output failures: markdown fences, surrounding prose, trailing commas, single quotes, unquoted keys, comments, Python True/False/None, NaN, control characters and truncated containers. Returns the parsed value, canonical JSON, each repair applied, and optional JSON-Schema-subset validation errors with paths. Free sample at POST /v1/sample with service=json-fix."
+    },
+    {
+      "method": "GET",
+      "paid": false,
+      "path": "/v1/json-fix",
+      "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
+    },
+    {
+      "method": "POST",
+      "paid": true,
+      "path": "/v1/csv-check",
+      "price_usd": "0.002",
+      "summary": "CSV/TSV preflight before an agent imports or analyzes data: delimiter detection, ragged and duplicate rows, duplicate headers, per-column inferred types, null rates, distinct counts and numeric ranges, plus typed JSON records. Deterministic, no LLM. Free sample at POST /v1/sample with service=csv-check."
+    },
+    {
+      "method": "GET",
+      "paid": false,
+      "path": "/v1/csv-check",
+      "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
     }
   ],
   "input_example": {
@@ -144,8 +183,11 @@
     "prices_usd": {
       "check": "0.01",
       "extract": "0.01",
-      "korean-text": "0.005",
-      "business-days": "0.005"
+      "korean-text": "0.002",
+      "business-days": "0.002",
+      "html-to-markdown": "0.002",
+      "json-fix": "0.001",
+      "csv-check": "0.002"
     }
   },
   "serviceName": "KoreaDocCheck",

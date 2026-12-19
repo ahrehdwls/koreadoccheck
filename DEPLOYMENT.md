@@ -156,3 +156,26 @@ mok 확장 지시로 유료 엔드포인트 3개를 추가하고 결제 라우�
 - 피드백 확인 절차(아침·저녁 보고): /v1/stats 집계 → Render 로그의
   feedback 줄 또는 토큰으로 GET /v1/feedback → 수령 주소 입금 확인 →
   피드백 요지를 보고에 포함.
+
+## 배치 2 범용 확장 (2026-12-20, 배포 대기)
+
+mok 지적(한글 서비스 사용수 한계)에 따라 범용 엔드포인트 3개를 추가했다.
+아직 GitHub 업로드/Render 배포 전이다. 한국 특화 4종은 틈새로 유지한다.
+
+- 신규: `POST /v1/html-to-markdown` $0.002, `POST /v1/json-fix` $0.001,
+  `POST /v1/csv-check` $0.002. 가격은 `PRICE_HTML_TO_MARKDOWN_USD`,
+  `PRICE_JSON_FIX_USD`, `PRICE_CSV_CHECK_USD`로 덮어쓸 수 있다.
+- 무료 샘플: `/v1/sample` service=html-to-markdown|json-fix|csv-check.
+  GET/HEAD 402 프로브는 카탈로그에서 자동 적용된다.
+- 입력 상한: HTML/JSON/CSV 각 50,000자(본문 상한 64KB 이내).
+  HTML 변환은 제공된 HTML만 처리하고 URL을 가져오지 않는다.
+- 테스트 50개 전부 통과(기존 39 + 배치2 11).
+- 배포 체크리스트: ① 변경 파일 GitHub 업로드(generic.py·tests/test_batch2.py
+  신규 포함) ② Render 재배포(환경변수 변경 불필요) ③
+  `scripts/validate_endpoint.py` 라이브 검증(신규 금액 2000/1000/2000)
+  ④ 디렉터리 재등록/갱신(x402scan·Agent402·x402dash·402 Index·
+  PayAPI Market 등, 범용 문구 우선) ⑤ /v1/stats에서 샘플·유료 분리 확인.
+- 변경 파일: `generic.py`(신규), `catalog.py`, `app.py`, `mcp_server.py`,
+  `openapi.json`, `service-metadata.json`, `llms.txt`, `listing-copy.md`,
+  `README.md`, `scripts/validate_endpoint.py`, `tests/test_batch1.py`,
+  `tests/test_batch2.py`(신규), `DEPLOYMENT.md`.

@@ -60,11 +60,29 @@ service 키를 넣어 호출하고, 에이전트 피드백은 POST /v1/feedback(
 Structured extraction from Korean business document text: amounts (만원/억원 units converted to KRW), dates, phone numbers, emails, business registration numbers with checksum validity, and postal codes, each with character spans. Deterministic pattern matching, no LLM. Free counts-only sample at POST /v1/sample with service=extract.
 태그: korea, extraction, document, structured-data, invoice
 
-### KoreaDocCheck Korean Text — POST /v1/korean-text, $0.005 USDC/call
+### KoreaDocCheck Korean Text — POST /v1/korean-text, $0.002 USDC/call
 Korean text utilities for agents generating Korean: josa (particle) attachment by batchim rules (은/는, 이/가, 을/를, 으로/로 incl. rieul exception), contract-style amount in Korean words (금일백일십만원정), character and UTF-8/EUC-KR byte counts, and number formatting. Deterministic, no LLM. Free sample at POST /v1/sample with service=korean-text.
 태그: korea, korean-text, josa, particles, text-utility
 
-### KoreaDocCheck Business Days — POST /v1/business-days, $0.005 USDC/call
+### KoreaDocCheck Business Days — POST /v1/business-days, $0.002 USDC/call
 Korean business-day arithmetic using confirmed public holidays incl. substitute holidays (2026-2027): check a date, add/subtract N business days, count business days in a range, or adjust to the next/previous business day. Unconfirmed years are refused, never guessed. Free sample at POST /v1/sample with service=business-days.
 태그: korea, business-days, holidays, calendar, scheduling
 
+
+## 배치2 범용 엔드포인트 (2026-12-20 추가, 미배포)
+
+범용 도구를 앞세우고 한국 특화 4종은 틈새로 유지한다. 각 엔드포인트
+설명은 catalog.py가 단일 원본이며 500자 이하를 유지한다.
+
+- `POST /v1/html-to-markdown` $0.002 — Agent HTML to Markdown: supplied
+  HTML to clean Markdown/text/metadata/links/tables; no URL fetching.
+  Tags: html, markdown, web-content, extraction, tokens
+- `POST /v1/json-fix` $0.001 — Agent JSON Repair: repair LLM JSON
+  failures and validate a JSON-Schema subset with error paths.
+  Tags: json, repair, llm-output, validation, structured-data
+- `POST /v1/csv-check` $0.002 — Agent CSV Preflight: delimiter, ragged
+  and duplicate rows, column types/null rates, typed JSON records.
+  Tags: csv, data-quality, validation, tabular, conversion
+
+Free samples: POST /v1/sample with service=html-to-markdown|json-fix|csv-check.
+Directory probes: GET/HEAD on each paid path returns the 402 quote.

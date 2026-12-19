@@ -29,6 +29,7 @@ from catalog import PAID_PATHS, ROUTES, ROUTES_BY_KEY
 from config import DESCRIPTION, Config, load_config
 from core import check_document
 from feedback import FeedbackStore
+from generic import csv_check, html_to_markdown, json_fix
 from probe import DirectoryProbeMiddleware
 from tools import business_days, extract_fields, korean_text
 
@@ -177,6 +178,12 @@ def _run_tool(key: str, data: dict):
         return korean_text(data)
     if key == "business-days":
         return business_days(data)
+    if key == "html-to-markdown":
+        return html_to_markdown(data)
+    if key == "json-fix":
+        return json_fix(data)
+    if key == "csv-check":
+        return csv_check(data)
     raise ValueError(f"unknown service: {key}")
 
 
@@ -249,11 +256,62 @@ async def sample(request: Request):
             body = {"sample": True, "service": service,
                     **korean_text(sample_data),
                     "note": "Sample limited to 5 items per list."}
-        else:  # business-days: check operation is the free sample
+        elif service == "business-days":
+            # check operation is the free sample
             body = {"sample": True, "service": service,
                     **business_days({"operation": "check",
                                      "date": data.get("date")}),
                     "note": "Paid /v1/business-days adds add/count/adjust."}
+        elif service == "html-to-markdown":
+            html = data.get("html")
+            if not isinstance(html, str) or not html.strip():
+                return _bad("html is required")
+            if len(html) > 4000:
+                return _bad("sample html exceeds 4000 characters")
+            result = html_to_markdown(
+                {"html": html, "base_url": data.get("base_url")})
+            body = {"sample": True, "service": service,
+                    "title": result["title"],
+                    "description": result["description"],
+                    "markdown_preview": result["markdown"][:500],
+                    "stats": result["stats"],
+                    "note": "Paid /v1/html-to-markdown returns full "
+                            "Markdown, text, headings, links and images."}
+        elif service == "json-fix":
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip():
+                return _bad("text is required")
+            if len(text) > 2000:
+                return _bad("sample text exceeds 2000 characters")
+            result = json_fix({"text": text})
+            body = {"sample": True, "service": service,
+                    "ok": result["ok"],
+                    "repairs_applied": result["repairs_applied"],
+                    "error": result.get("error"),
+                    "value_preview": result.get("canonical_json", "")[:500],
+                    "note": "Paid /v1/json-fix returns the full value, "
+                            "canonical JSON and schema validation."}
+        elif service == "csv-check":
+            csv_text = data.get("csv")
+            if not isinstance(csv_text, str) or not csv_text.strip():
+                return _bad("csv is required")
+            if len(csv_text) > 4000:
+                return _bad("sample csv exceeds 4000 characters")
+            result = csv_check({"csv": csv_text,
+                                "delimiter": data.get("delimiter"),
+                                "has_header": data.get("has_header", True),
+                                "max_rows": 5})
+            body = {"sample": True, "service": service,
+                    "ok": result["ok"], "delimiter": result["delimiter"],
+                    "row_count": result["row_count"],
+                    "column_count": result["column_count"],
+                    "headers": result["headers"],
+                    "issues": result["issues"],
+                    "columns": result["columns"],
+                    "note": "Paid /v1/csv-check returns typed records "
+                            "for up to 1000 rows."}
+        else:  # pragma: no cover - service validated against catalog
+            return _bad(f"unknown service: {service!r}")
     except ValueError as exc:
         return _bad(str(exc))
     store.record_usage(f"sample:{service}", paid=False)

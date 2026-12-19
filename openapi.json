@@ -142,7 +142,7 @@
     "contact": {
       "name": "KoreaDocCheck operator (set at launch)"
     },
-    "description": "Deterministic Korean tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key): business document check, structured extraction, Korean text utilities (josa, amount words, metrics), and Korean business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active.",
+    "description": "Deterministic Korean tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key): business document check, structured extraction, Korean text utilities (josa, amount words, metrics), and Korean business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active. General-purpose agent utilities: POST /v1/html-to-markdown ($0.002), /v1/json-fix ($0.001), /v1/csv-check ($0.002).",
     "license": {
       "name": "Proprietary"
     },
@@ -508,7 +508,7 @@
             "description": "Rate limited"
           }
         },
-        "summary": "Free sample (service=check|extract|korean-text|business-days)"
+        "summary": "Free sample (service=check|extract|korean-text|business-days|html-to-markdown|json-fix|csv-check)"
       }
     },
     "/v1/extract": {
@@ -905,7 +905,7 @@
         }
       },
       "post": {
-        "summary": "KoreaDocCheck Korean Text, $0.005 USDC per call via x402 (exact scheme)",
+        "summary": "KoreaDocCheck Korean Text, $0.002 USDC per call via x402 (exact scheme)",
         "description": "Korean text utilities for agents generating Korean: josa (particle) attachment by batchim rules (은/는, 이/가, 을/를, 으로/로 incl. rieul exception), contract-style amount in Korean words (금일백일십만원정), character and UTF-8/EUC-KR byte counts, and number formatting. Deterministic, no LLM. Free sample at POST /v1/sample with service=korean-text.",
         "requestBody": {
           "required": true,
@@ -1221,7 +1221,7 @@
         }
       },
       "post": {
-        "summary": "KoreaDocCheck Business Days, $0.005 USDC per call via x402 (exact scheme)",
+        "summary": "KoreaDocCheck Business Days, $0.002 USDC per call via x402 (exact scheme)",
         "description": "Korean business-day arithmetic using confirmed public holidays incl. substitute holidays (2026-2027): check a date, add/subtract N business days, count business days in a range, or adjust to the next/previous business day. Unconfirmed years are refused, never guessed. Free sample at POST /v1/sample with service=business-days.",
         "requestBody": {
           "required": true,
@@ -1463,6 +1463,832 @@
           }
         }
       }
+    },
+    "/v1/html-to-markdown": {
+      "get": {
+        "summary": "Directory probe for /v1/html-to-markdown (no charge)",
+        "description": "Unpaid GET/HEAD probe returning the same HTTP 402 quote as an unpaid POST. Payment is POST only; a payment signature on GET/HEAD is refused with 405 and not charged.",
+        "responses": {
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Payment signature sent on GET/HEAD; use POST"
+          }
+        }
+      },
+      "head": {
+        "summary": "Directory probe for /v1/html-to-markdown (no charge)",
+        "responses": {
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Payment signature sent on GET/HEAD; use POST"
+          }
+        }
+      },
+      "post": {
+        "summary": "Agent HTML to Markdown, $0.002 USDC per call via x402 (exact scheme)",
+        "description": "Convert supplied HTML into clean Markdown, plain text, title/description metadata, heading outline, links, images and tables, stripping scripts, navigation and hidden elements. No URL is fetched, so it is safe for pages your agent already retrieved. Returns an estimated token reduction. Free sample at POST /v1/sample with service=html-to-markdown.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "html": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50000
+                  },
+                  "base_url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "max_chars": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 50000
+                  }
+                },
+                "required": [
+                  "html"
+                ]
+              },
+              "example": {
+                "html": "<html><head><title>Example</title></head><body><nav>menu</nav><h1>Hello</h1><p>World <a href=\"/about\">about</a></p></body></html>",
+                "base_url": "https://example.com/"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Structured JSON result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "fields": {
+                      "type": "object"
+                    },
+                    "counts": {
+                      "type": "object"
+                    },
+                    "disclaimer": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "counts": {
+                    "amounts": 3,
+                    "dates": 1,
+                    "phones": 1,
+                    "emails": 0,
+                    "business_numbers": 1,
+                    "postal_codes": 0
+                  }
+                }
+              }
+            },
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Base64-encoded x402 settlement response",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/v1/json-fix": {
+      "get": {
+        "summary": "Directory probe for /v1/json-fix (no charge)",
+        "description": "Unpaid GET/HEAD probe returning the same HTTP 402 quote as an unpaid POST. Payment is POST only; a payment signature on GET/HEAD is refused with 405 and not charged.",
+        "responses": {
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Payment signature sent on GET/HEAD; use POST"
+          }
+        }
+      },
+      "head": {
+        "summary": "Directory probe for /v1/json-fix (no charge)",
+        "responses": {
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Payment signature sent on GET/HEAD; use POST"
+          }
+        }
+      },
+      "post": {
+        "summary": "Agent JSON Repair, $0.001 USDC per call via x402 (exact scheme)",
+        "description": "Repair common LLM JSON output failures: markdown fences, surrounding prose, trailing commas, single quotes, unquoted keys, comments, Python True/False/None, NaN, control characters and truncated containers. Returns the parsed value, canonical JSON, each repair applied, and optional JSON-Schema-subset validation errors with paths. Free sample at POST /v1/sample with service=json-fix.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50000
+                  },
+                  "schema": {
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              },
+              "example": {
+                "text": "```json\n{name: 'kim', tags: ['a',], ok: True}\n```",
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "name"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Structured JSON result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "fields": {
+                      "type": "object"
+                    },
+                    "counts": {
+                      "type": "object"
+                    },
+                    "disclaimer": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "counts": {
+                    "amounts": 3,
+                    "dates": 1,
+                    "phones": 1,
+                    "emails": 0,
+                    "business_numbers": 1,
+                    "postal_codes": 0
+                  }
+                }
+              }
+            },
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Base64-encoded x402 settlement response",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/v1/csv-check": {
+      "get": {
+        "summary": "Directory probe for /v1/csv-check (no charge)",
+        "description": "Unpaid GET/HEAD probe returning the same HTTP 402 quote as an unpaid POST. Payment is POST only; a payment signature on GET/HEAD is refused with 405 and not charged.",
+        "responses": {
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Payment signature sent on GET/HEAD; use POST"
+          }
+        }
+      },
+      "head": {
+        "summary": "Directory probe for /v1/csv-check (no charge)",
+        "responses": {
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Payment signature sent on GET/HEAD; use POST"
+          }
+        }
+      },
+      "post": {
+        "summary": "Agent CSV Preflight, $0.002 USDC per call via x402 (exact scheme)",
+        "description": "CSV/TSV preflight before an agent imports or analyzes data: delimiter detection, ragged and duplicate rows, duplicate headers, per-column inferred types, null rates, distinct counts and numeric ranges, plus typed JSON records. Deterministic, no LLM. Free sample at POST /v1/sample with service=csv-check.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "csv": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50000
+                  },
+                  "delimiter": {
+                    "type": "string",
+                    "enum": [
+                      ",",
+                      "\t",
+                      ";",
+                      "|"
+                    ]
+                  },
+                  "has_header": {
+                    "type": "boolean"
+                  },
+                  "max_rows": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  }
+                },
+                "required": [
+                  "csv"
+                ]
+              },
+              "example": {
+                "csv": "name,age\nkim,30\nlee,\n",
+                "max_rows": 100
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Structured JSON result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "fields": {
+                      "type": "object"
+                    },
+                    "counts": {
+                      "type": "object"
+                    },
+                    "disclaimer": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "counts": {
+                    "amounts": 3,
+                    "dates": 1,
+                    "phones": 1,
+                    "emails": 0,
+                    "business_numbers": 1,
+                    "postal_codes": 0
+                  }
+                }
+              }
+            },
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Base64-encoded x402 settlement response",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
     }
   },
   "servers": [
@@ -1487,10 +2313,19 @@
         "price_usd_per_call": "0.01"
       },
       "/v1/korean-text": {
-        "price_usd_per_call": "0.005"
+        "price_usd_per_call": "0.002"
       },
       "/v1/business-days": {
-        "price_usd_per_call": "0.005"
+        "price_usd_per_call": "0.002"
+      },
+      "/v1/html-to-markdown": {
+        "price_usd_per_call": "0.002"
+      },
+      "/v1/json-fix": {
+        "price_usd_per_call": "0.001"
+      },
+      "/v1/csv-check": {
+        "price_usd_per_call": "0.002"
       }
     },
     "probe": "GET or HEAD on any paid path returns the same 402 payment requirements without charge"

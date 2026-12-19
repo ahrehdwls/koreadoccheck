@@ -70,7 +70,7 @@ ROUTES: list[PaidRoute] = [
                             "disclaimer": {"type": "string"}})),
     PaidRoute(
         key="korean-text", path="/v1/korean-text",
-        service_name="KoreaDocCheck Korean Text", default_price_usd="0.005",
+        service_name="KoreaDocCheck Korean Text", default_price_usd="0.002",
         description=(
             "Korean text utilities for agents generating Korean: josa "
             "(particle) attachment by batchim rules (은/는, 이/가, 을/를, "
@@ -103,7 +103,7 @@ ROUTES: list[PaidRoute] = [
                             "numbers": {"type": "array"}})),
     PaidRoute(
         key="business-days", path="/v1/business-days",
-        service_name="KoreaDocCheck Business Days", default_price_usd="0.005",
+        service_name="KoreaDocCheck Business Days", default_price_usd="0.002",
         description=(
             "Korean business-day arithmetic using confirmed public "
             "holidays incl. substitute holidays (2026-2027): check a "
@@ -128,6 +128,99 @@ ROUTES: list[PaidRoute] = [
         output_schema=_obj({"operation": {"type": "string"},
                             "supported_years": {"type": "array"},
                             "result": {"type": "object"}})),
+    PaidRoute(
+        key="html-to-markdown", path="/v1/html-to-markdown",
+        service_name="Agent HTML to Markdown", default_price_usd="0.002",
+        description=(
+            "Convert supplied HTML into clean Markdown, plain text, "
+            "title/description metadata, heading outline, links, images "
+            "and tables, stripping scripts, navigation and hidden "
+            "elements. No URL is fetched, so it is safe for pages your "
+            "agent already retrieved. Returns an estimated token "
+            "reduction. Free sample at POST /v1/sample with "
+            "service=html-to-markdown."),
+        tags=["html", "markdown", "web-content", "extraction", "tokens"],
+        example_input={"html": ("<html><head><title>Example</title></head>"
+                                "<body><nav>menu</nav><h1>Hello</h1>"
+                                "<p>World <a href=\"/about\">about</a></p>"
+                                "</body></html>"),
+                       "base_url": "https://example.com/"},
+        input_schema=_obj({
+            "html": {"type": "string", "minLength": 1, "maxLength": 50000},
+            "base_url": {"type": "string", "format": "uri"},
+            "max_chars": {"type": "integer", "minimum": 100,
+                          "maximum": 50000},
+        }, ["html"]),
+        output_example={"title": "Example",
+                        "markdown": "# Hello\n\nWorld [about](https://example.com/about)",
+                        "stats": {"estimated_token_reduction_pct": 40.0}},
+        output_schema=_obj({"title": {"type": "string"},
+                            "description": {"type": "string"},
+                            "markdown": {"type": "string"},
+                            "text": {"type": "string"},
+                            "headings": {"type": "array"},
+                            "links": {"type": "array"},
+                            "images": {"type": "array"},
+                            "stats": {"type": "object"}})),
+    PaidRoute(
+        key="json-fix", path="/v1/json-fix",
+        service_name="Agent JSON Repair", default_price_usd="0.001",
+        description=(
+            "Repair common LLM JSON output failures: markdown fences, "
+            "surrounding prose, trailing commas, single quotes, "
+            "unquoted keys, comments, Python True/False/None, NaN, "
+            "control characters and truncated containers. Returns the "
+            "parsed value, canonical JSON, each repair applied, and "
+            "optional JSON-Schema-subset validation errors with paths. "
+            "Free sample at POST /v1/sample with service=json-fix."),
+        tags=["json", "repair", "llm-output", "validation", "structured-data"],
+        example_input={"text": ("```json\n{name: 'kim', tags: ['a',], "
+                                "ok: True}\n```"),
+                       "schema": {"type": "object", "required": ["name"]}},
+        input_schema=_obj({
+            "text": {"type": "string", "minLength": 1, "maxLength": 50000},
+            "schema": {"type": "object"},
+        }, ["text"]),
+        output_example={"ok": True, "repaired": True,
+                        "repairs_applied": ["removed_markdown_fence",
+                                            "quoted_unquoted_keys"],
+                        "value": {"name": "kim"}},
+        output_schema=_obj({"ok": {"type": "boolean"},
+                            "repaired": {"type": "boolean"},
+                            "repairs_applied": {"type": "array"},
+                            "value": {},
+                            "canonical_json": {"type": "string"},
+                            "schema_valid": {"type": "boolean"},
+                            "schema_errors": {"type": "array"}})),
+    PaidRoute(
+        key="csv-check", path="/v1/csv-check",
+        service_name="Agent CSV Preflight", default_price_usd="0.002",
+        description=(
+            "CSV/TSV preflight before an agent imports or analyzes "
+            "data: delimiter detection, ragged and duplicate rows, "
+            "duplicate headers, per-column inferred types, null rates, "
+            "distinct counts and numeric ranges, plus typed JSON "
+            "records. Deterministic, no LLM. Free sample at "
+            "POST /v1/sample with service=csv-check."),
+        tags=["csv", "data-quality", "validation", "tabular", "conversion"],
+        example_input={"csv": "name,age\nkim,30\nlee,\n", "max_rows": 100},
+        input_schema=_obj({
+            "csv": {"type": "string", "minLength": 1, "maxLength": 50000},
+            "delimiter": {"type": "string", "enum": [",", "\t", ";", "|"]},
+            "has_header": {"type": "boolean"},
+            "max_rows": {"type": "integer", "minimum": 0, "maximum": 1000},
+        }, ["csv"]),
+        output_example={"ok": True, "delimiter": ",", "row_count": 2,
+                        "column_count": 2,
+                        "records": [{"name": "kim", "age": 30}]},
+        output_schema=_obj({"ok": {"type": "boolean"},
+                            "delimiter": {"type": "string"},
+                            "row_count": {"type": "integer"},
+                            "column_count": {"type": "integer"},
+                            "headers": {"type": "array"},
+                            "issues": {"type": "array"},
+                            "columns": {"type": "array"},
+                            "records": {"type": "array"}})),
 ]
 
 ROUTES_BY_PATH = {r.path: r for r in ROUTES}

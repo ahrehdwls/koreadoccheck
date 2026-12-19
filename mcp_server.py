@@ -10,6 +10,7 @@ import json
 import sys
 
 from core import check_document
+from generic import csv_check, html_to_markdown, json_fix
 from tools import business_days, extract_fields, korean_text
 
 TOOLS = [{
@@ -57,6 +58,37 @@ TOOLS = [{
                                        "to": {"type": "string"},
                                        "rule": {"type": "string"}}},
     },
+    {
+        "name": "html_to_markdown",
+        "description": ("Convert supplied HTML to clean Markdown, text, "
+                        "metadata, headings, links and tables. No URL is "
+                        "fetched."),
+        "inputSchema": {"type": "object", "required": ["html"],
+                        "properties": {"html": {"type": "string"},
+                                       "base_url": {"type": "string"},
+                                       "max_chars": {"type": "integer"}}},
+    },
+    {
+        "name": "json_fix",
+        "description": ("Repair common LLM JSON failures (fences, prose, "
+                        "trailing commas, single quotes, unquoted keys, "
+                        "Python literals, truncation) and optionally "
+                        "validate a JSON-Schema subset."),
+        "inputSchema": {"type": "object", "required": ["text"],
+                        "properties": {"text": {"type": "string"},
+                                       "schema": {"type": "object"}}},
+    },
+    {
+        "name": "csv_check",
+        "description": ("CSV/TSV preflight: delimiter, ragged/duplicate "
+                        "rows, column types and null rates, plus typed "
+                        "JSON records."),
+        "inputSchema": {"type": "object", "required": ["csv"],
+                        "properties": {"csv": {"type": "string"},
+                                       "delimiter": {"type": "string"},
+                                       "has_header": {"type": "boolean"},
+                                       "max_rows": {"type": "integer"}}},
+    },
 ]
 
 _HANDLERS = {
@@ -65,6 +97,9 @@ _HANDLERS = {
     "extract_korean_fields": lambda a: extract_fields(a.get("text", "")),
     "korean_text_tools": lambda a: korean_text(a),
     "korean_business_days": lambda a: business_days(a),
+    "html_to_markdown": lambda a: html_to_markdown(a),
+    "json_fix": lambda a: json_fix(a),
+    "csv_check": lambda a: csv_check(a),
 }
 
 
@@ -73,7 +108,7 @@ def handle(req: dict) -> dict | None:
     if method == "initialize":
         result = {"protocolVersion": "2024-11-05",
                   "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "korea-doc-check", "version": "0.3.0"}}
+                  "serverInfo": {"name": "korea-doc-check", "version": "0.4.0"}}
     elif method == "notifications/initialized":
         return None
     elif method == "ping":

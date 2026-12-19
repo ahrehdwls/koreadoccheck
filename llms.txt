@@ -1,6 +1,6 @@
 # KoreaDocCheck
 
-Deterministic Korean tools for AI agents, paid per call via x402 (USDC on
+Deterministic general-purpose and Korean tools for AI agents, paid per call via x402 (USDC on
 Base mainnet eip155:8453, exact scheme, no signup or API key). No LLM, no
 external data: same input, same output.
 
@@ -17,22 +17,37 @@ JSON body; retry with a PAYMENT-SIGNATURE header to pay):
   text: amounts (만원/억원 converted to KRW), dates, phone numbers,
   emails, business registration numbers with checksum validity, postal
   codes — each with character spans. Body: {"text": "..."}
-- POST /v1/korean-text — $0.005. Korean text utilities: josa (particle)
+- POST /v1/korean-text — $0.002. Korean text utilities: josa (particle)
   attachment by batchim rules, contract-style amount in Korean words
   (금일백일십만원정), character and UTF-8/EUC-KR byte counts, number
   formatting. Body: {"josa": [{"word": "사과", "pair": "을/를"}],
   "amounts": [1100000], "text": "안녕하세요", "numbers": [1234567]}
   (any subset, at least one)
-- POST /v1/business-days — $0.005. Korean business-day arithmetic with
+- POST /v1/business-days — $0.002. Korean business-day arithmetic with
   confirmed public holidays incl. substitute holidays (2026-2027):
   operation check/add/count/adjust. Unconfirmed years are refused, never
   guessed. Body: {"operation": "add", "date": "2026-12-24", "days": 3}
 
+- POST /v1/html-to-markdown — $0.002. Convert supplied HTML to clean
+  Markdown, plain text, title/description metadata, heading outline,
+  links, images and tables; scripts, navigation and hidden elements are
+  stripped. No URL is fetched. Body: {"html": "...", "base_url":
+  "https://example.com/"} (base_url optional, html up to 50000 chars)
+- POST /v1/json-fix — $0.001. Repair common LLM JSON failures: markdown
+  fences, surrounding prose, trailing commas, single quotes, unquoted
+  keys, comments, Python True/False/None, NaN, control characters,
+  truncated containers. Optional JSON-Schema-subset validation with
+  error paths. Body: {"text": "...", "schema": {...}} (schema optional)
+- POST /v1/csv-check — $0.002. CSV/TSV preflight: delimiter detection,
+  ragged/duplicate rows, duplicate headers, column types, null rates,
+  distinct counts, numeric ranges, typed JSON records.
+  Body: {"csv": "...", "max_rows": 100}
+
 Free endpoints:
 
 - POST /v1/sample — free sample for any paid service. Pass
-  {"service": "check"|"extract"|"korean-text"|"business-days", ...};
-  returns summary/counts only (text up to 2000 chars, lists up to 5 items).
+  {"service": "check"|"extract"|"korean-text"|"business-days"|"html-to-markdown"|"json-fix"|"csv-check", ...};
+  returns summary/counts only (small inputs; see OpenAPI).
 - POST /v1/feedback — free agent feedback. Body: {"category":
   "bug"|"feature_request"|"pricing"|"accuracy"|"other", "message": "..."
   (<=1000 chars), "endpoint": "/v1/extract", "rating": 1-5}. Feedback is
@@ -45,7 +60,9 @@ Free endpoints:
 - GET /health — health probe.
 - GET /terms, GET /privacy — terms of service and privacy policy.
 
-Important limitations: a valid checksum does not prove a business exists
+Important limitations: HTML conversion uses supplied HTML only and never
+fetches a URL; JSON repair is conservative and schema validation covers a
+bounded subset; CSV types are inferred. A valid checksum does not prove a business exists
 or is active; extraction and redaction are pattern-based; business-day
 results use the confirmed 2026-2027 holiday table and may lag newly
 designated temporary holidays. Results are not tax or legal advice.
