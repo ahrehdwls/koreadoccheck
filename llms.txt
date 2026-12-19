@@ -1,0 +1,42 @@
+# KoreaDocCheck
+
+Deterministic validation API for Korean business document text (invoices, quotes,
+contract excerpts), built for AI agents. No LLM, no external data: same input,
+same output.
+
+Checks performed in one call:
+- Korean business registration number (사업자등록번호) checksum validity
+- Supply amount / VAT (10%) / total amount arithmetic consistency
+- Calendar date validity, optionally days from a reference date
+- Korean text mojibake (broken encoding) detection with repair candidates
+- PII pattern detection and redaction (phone, email, resident-registration-like)
+
+Important limitation: a valid checksum does not prove a business exists or is
+active, and results are format/arithmetic checks, not tax or legal advice.
+
+## Endpoints
+
+- POST /v1/sample — free. Summary and findings only, text up to 2000 chars.
+  Body: {"text": "...", "reference_date": "2026-12-19"} (reference_date optional)
+- POST /v1/check — paid, $0.01 USDC per call via x402 (exact scheme).
+  Full result including redacted_text. Unpaid requests receive HTTP 402 with a
+  PAYMENT-REQUIRED header; retry with a PAYMENT-SIGNATURE header to pay.
+  Text up to 20000 chars.
+- GET /v1/pricing — pricing and limits as JSON.
+- GET /openapi.json — OpenAPI 3.1 specification.
+- GET /health — health probe.
+- GET /terms, GET /privacy — terms of service and privacy policy.
+
+## Example
+
+Request:
+{"text": "견적서\n사업자등록번호 123-45-67891\n공급가액 1,000,000원\n부가세 100,000원\n합계금액 1,100,000원\n발행일 2026-12-19"}
+
+Response summary fields: ok, summary (counts), business_numbers, amounts,
+dates, contacts, pii_counts, mojibake, findings, redacted_text, disclaimer.
+
+## Data handling
+
+Document text is processed in memory and not stored. Usage logs keep only
+timestamp, endpoint, character count, a truncated SHA-256 hash of the text,
+and payment outcome.

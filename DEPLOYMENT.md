@@ -1,0 +1,104 @@
+# KoreaDocCheck 배포 준비 (실서비스 직전 단계)
+
+자본 투입 0원 유지. 계정 개설·지갑 생성·배포·결제·도메인 구매·외부 게시는
+아직 하지 않았고, 아래 순서에서 mok 승인이 필요한 지점을 표시했다.
+
+## 구조
+
+- `app.py` — 프로덕션 앱. FastAPI + 공식 x402 Python SDK 미들웨어
+  (`PaymentMiddlewareASGI`). 결제 검증·정산은 facilitator가 담당한다.
+  - `FACILITATOR_PROVIDER=cdp`: Coinbase CDP Facilitator
+    (`cdp.x402.create_facilitator_config`, API 키 필요). 월 1,000건 무료,
+    이후 건당 $0.001, 검증 무료. Bazaar/Agentic Market 색인은 이 경로에서
+    첫 정산 시 자동 발생한다.
+  - `FACILITATOR_PROVIDER=public`: `https://x402.org/facilitator`.
+    테스트넷(Base Sepolia) 전용, 메인넷 사용 금지.
+- `config.py` — 안전장치. 수령 주소가 플레이스홀더이거나, CDP 키가 없거나,
+  공개 facilitator로 메인넷을 쓰거나, `ALLOW_MAINNET=true` 없이 메인넷이면
+  프로세스가 시작을 거부한다.
+- 프로덕션에서는 `POST /v1/check`가 항상 유료다(무료 쿼터 없음). 무료
+  체험은 `POST /v1/sample`(요약만, 2,000자 이하)이 맡는다. 미결제 요청과
+  Bazaar 인덱서가 실제 402를 받아야 색인되기 때문이다.
+- `server.py`/`mcp_server.py` — 로컬 목업·MCP용으로 유지. 실서비스는 `app.py`.
+
+## 호스팅 후보 비교 (2026-12-19 확인, 2차 자료 기준·배포 전 재확인)
+
+| 후보 | 무료 범위 | 카드 | 약점 | 판정 |
+|---|---|---|---|---|
+| **Render Free** | 웹서비스 512MB, 월 750 인스턴스-시간, HTTPS 서브도메인 | 불필요로 알려짐 | 15분 무요청 시 슬립, 깨어나는 데 약 1분. 파일시스템 휘발성. "프로덕션용 아님" 명시 | **선택 (검증용)** |
+| Cloudflare Workers | 일 10만 요청, 요청당 CPU 10ms | 불필요 | Python 런타임 제약, 사실상 JS 포팅 필요. 슬립 없음 | 수요 확인 후 이전 후보 |
+| Fly.io | 월 $5 크레딧(카드 등록 시) | 필요 | 초과 시 전액 과금 전환 가능, 고정비 위험 | 제외 |
+| Koyeb | 무료 인스턴스 1개(기존 계정 중심) | 필요 | 신규 가입 무료 여부 불확실, 1시간 무요청 시 scale-to-zero | 제외 |
+| Deno Deploy | 월 100만 요청 등 | 전체 한도는 카드 인증 | JS/TS 전용, 2027-04 종료 공지 보도 | 제외 |
+| Railway | 월 $1 크레딧 | 필요할 수 있음 | 크레딧 소진 시 중단, 상시 운영 불가 | 제외 |
+
+선택 이유: 현재 Python 코드를 그대로 올릴 수 있고 카드·고정비 없이 시작할 수
+있는 유일한 후보다. 단, 슬립 때문에 첫 요청이 약 1분 걸릴 수 있어 에이전트
+타임아웃과 Bazaar 헬스 프로브에 불리하다. keep-alive 핑으로 슬립을 우회하는
+것은 약관 회색지대라 하지 않는다. 유료 호출이 실제로 발생하면 그 수익으로
+상시 가동 호스팅(Render 유료 $7/월 등) 이전을 mok에게 제안한다.
+
+배포 설정은 `render.yaml`(Blueprint)에 준비돼 있다. 비밀값은 대시보드에서만
+입력한다.
+
+## 발견(Discovery) 산출물
+
+- 402 응답에 Bazaar discovery 확장 포함: SDK `declare_discovery_extension`
+  (입력 예시·스키마, 출력 예시·스키마) + `serviceName`/`tags`.
+- `openapi.json` — OpenAPI 3.1 스펙 (`GET /openapi.json`으로 서빙)
+- `llms.txt` — 에이전트용 서비스 설명 (`GET /llms.txt`)
+- `service-metadata.json` — 서비스 메타데이터 원본
+- `listing-copy.md` — Bazaar/Agentic Market·디렉터리용 문구, 무료 샘플 안내
+- 색인 조건: 공개 HTTPS URL + CDP Facilitator로 첫 결제 정산 + 메타데이터
+  정책 통과. 설명은 500자 이하, 지시문이 아닌 설명문으로 유지했다.
+
+## 약관·개인정보
+
+- `legal/terms.md`, `legal/privacy.md` 초안 (`GET /terms`, `/privacy` 서빙).
+  문서 원문 미저장 설계를 반영했고 법률 자문이 아님을 명시했다.
+  운영자 정보·보유 기간은 게시 시점에 채운다.
+
+## 테스트넷 검증 절차
+
+1. 로컬 실행 (공개 facilitator, 테스트넷):
+   ```bash
+   pip install -r requirements.txt
+   FACILITATOR_PROVIDER=public X402_NETWORK=eip155:84532 \
+   X402_PAY_TO=<테스트넷 수령 주소> uvicorn app:app --port 4021
+   ```
+2. 무결제 검증: `python3 scripts/validate_endpoint.py http://127.0.0.1:4021`
+   — health, 무료 샘플, 402 + PAYMENT-REQUIRED + bazaar 메타데이터 확인.
+3. 테스트넷 결제 1건: 버리는 테스트넷 지갑에 Base Sepolia USDC를 faucet으로
+   받고 `TESTNET_PRIVATE_KEY`를 설정한 뒤
+   `python3 scripts/testnet_check.py http://127.0.0.1:4021`
+   — 스크립트가 네트워크가 테스트넷이 아니거나 가격이 $0.05를 넘으면 거부한다.
+4. CDP 경로로 반복: CDP 계정·키 발급 후 `FACILITATOR_PROVIDER=cdp`로 같은
+   절차를 수행하고, 정산 응답과 `EXTENSION-RESPONSES`의 bazaar 상태를 확인한다.
+5. 배포 후 공개 URL로 2~3을 반복하고, Agentic Market validator로 검증한다.
+6. 메인넷 전환은 별도 승인 후: `X402_NETWORK=eip155:8453`,
+   `ALLOW_MAINNET=true`, 메인넷 수령 주소로 교체하고 소액 실결제 1건으로
+   색인을 촉발한다.
+
+## 배포 체크리스트 (순서대로)
+
+- [x] mok: 수령 지갑 생성, 주소 제공 (2026-12-19, Base/EVM 공개 주소 `0x8b1DBde7f7b6f9A11227dc96Ad5d0C30baB59FF9`)
+- [x] mok: Coinbase CDP 계정 개설, API 키 ID·시크릿 발급 (2026-12-19, 시크릿은 mok 보관)
+- [ ] mok: Render 계정 개설(또는 GitHub 연동), `render.yaml` Blueprint 배포 승인
+- [ ] 대시보드에 비밀값 입력: `X402_PAY_TO`, `CDP_API_KEY_ID`,
+      `CDP_API_KEY_SECRET`, `PUBLIC_BASE_URL` (테스트넷 설정으로 먼저 배포)
+- [ ] 공개 URL에서 `scripts/validate_endpoint.py` 통과 확인
+- [ ] 테스트넷 결제 1건(`scripts/testnet_check.py`) 정산 확인
+- [ ] 약관·개인정보 초안에 운영자 정보 채우고 게시 승인
+- [ ] mok 승인 후 메인넷 전환 + 실결제 1건으로 Bazaar 색인 촉발
+- [ ] Agentic Market에서 listing 확인, 30일 내 정산이 없으면 색인에서
+      빠지므로 유료 호출 추적 시작
+- [ ] 사업자등록·세금 신고 체계와 USDC 현금화 경로 결정
+
+## 예상 비용
+
+- 호스팅: $0 (Render Free). 고정비 없음.
+- facilitator: 월 1,000건까지 $0, 이후 건당 $0.001 (CDP 기준).
+- 도메인: 사지 않음 (Render 서브도메인 사용). 전용 도메인은 랭킹에 유리하나
+  연 단위 비용이 들어 수요 확인 후 결정.
+- 테스트넷 검증: $0 (faucet USDC).
+- 메인넷 첫 정산: 자기 지갑으로 $0.01 이동 + 가스비는 facilitator 부담 구조.

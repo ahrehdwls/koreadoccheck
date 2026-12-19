@@ -1,0 +1,34 @@
+# Render Blueprint: free web service (validation hosting, $0).
+# Free tier caveats: spins down after 15 min idle (~1 min wake), 750 free
+# instance-hours/month per workspace, ephemeral filesystem, not for production.
+# Secrets (CDP keys, wallet address) are set in the Render dashboard, never here.
+services:
+  - type: web
+    name: koreadoccheck
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: FACILITATOR_PROVIDER
+        value: cdp
+      - key: X402_NETWORK
+        value: eip155:84532
+      - key: ALLOW_MAINNET
+        value: "false"
+      - key: PRICE_USD
+        value: "0.01"
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "30"
+      # Set these in the dashboard (sync: false = prompt on blueprint deploy):
+      - key: X402_PAY_TO
+        sync: false
+      - key: CDP_API_KEY_ID
+        sync: false
+      - key: CDP_API_KEY_SECRET
+        sync: false
+      - key: PUBLIC_BASE_URL
+        sync: false

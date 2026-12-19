@@ -1,0 +1,48 @@
+# Bazaar / Agentic Market 등록용 문구
+
+등록은 별도 제출 폼이 아니라, Bazaar discovery 메타데이터를 선언한 엔드포인트에
+CDP Facilitator로 첫 결제가 정산될 때 자동 색인되는 방식이다. 아래 문구는
+그 메타데이터와 외부 디렉터리 제출에 그대로 쓰는 원본이다. 설명은 500자 이하,
+에이전트에게 지시하는 문장이 아니라 엔드포인트를 설명하는 문장으로 유지한다
+(메타데이터 콘텐츠 정책).
+
+## 서비스 이름
+KoreaDocCheck
+
+## 짧은 설명 (resource.description, 500자 이하)
+Deterministic checks for Korean business document text: business registration number checksum, supply amount/VAT/total arithmetic, calendar date validity, Korean mojibake hints, and PII redaction. Returns structured JSON findings. Checksum validity does not prove a business exists or is active. Free summary sample at POST /v1/sample; full check at POST /v1/check.
+
+## 긴 설명 (디렉터리·랜딩용)
+KoreaDocCheck validates Korean business documents (invoices, quotes, contract
+excerpts) for AI agents in a single deterministic API call. It verifies the
+business registration number checksum, checks supply amount + VAT (10%) = total
+arithmetic, validates calendar dates, detects broken Korean encoding
+(mojibake) with repair candidates, and returns a PII-redacted copy of the text.
+No LLM and no external data are involved, so results are reproducible.
+A free summary sample is available at POST /v1/sample; the full check costs
+$0.01 USDC per call via x402. Document text is processed in memory and never
+stored. Note: checksum validity does not prove a business exists or is active.
+
+한국어: 한국 사업문서(견적서·거래명세서·계약서 텍스트)를 처리하는 에이전트가
+사업자등록번호 체크섬, 부가세 산술, 날짜 유효성, 한글 깨짐, 개인정보 가리기를
+한 번의 호출로 점검하는 API입니다. 무료 샘플을 먼저 써 보고, 전체 점검은
+호출당 $0.01 USDC(x402)로 결제합니다. 문서 원문은 저장하지 않습니다.
+
+## 태그
+korea, document-check, vat, business-number, pii-redaction
+
+## 가격
+$0.01 USDC / call (x402 exact). Free sample: POST /v1/sample (summary only,
+text up to 2000 chars).
+
+## 입력 예시
+{"text": "견적서\n사업자등록번호 123-45-67891\n공급가액 1,000,000원\n부가세 100,000원\n합계금액 1,100,000원\n발행일 2026-12-19", "reference_date": "2026-12-19"}
+
+## 출력 예시 (요약)
+{"ok": true, "summary": {"business_numbers_found": 1, "business_numbers_checksum_valid": 1, "amount_checks_passed": 2, "amount_checks_total": 2, "dates_found": 1, "findings": 0, "errors": 0, "warnings": 0}}
+
+## 무료 샘플 안내 문구
+Try before paying: POST /v1/sample with the same JSON body returns the summary
+and findings for text up to 2000 characters at no charge and without a wallet.
+The paid POST /v1/check adds the full structured result and redacted_text for
+text up to 20000 characters.
