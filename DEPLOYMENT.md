@@ -127,3 +127,32 @@ listing의 테스트넷 표시를 고쳤다. 아직 GitHub 업로드/Render 배�
 - 변경 파일: `probe.py`(신규), `app.py`, `config.py`,
   `service-metadata.json`, `openapi.json`, `llms.txt`, `listing-copy.md`,
   `scripts/validate_endpoint.py`, `tests/test_probe.py`(신규), `DEPLOYMENT.md`.
+
+
+## 배치 1 확장 (2026-12-20, 배포 대기)
+
+mok 확장 지시로 유료 엔드포인트 3개를 추가하고 결제 라우트를 카탈로그
+레지스트리(`catalog.py`)로 리팩토링했다. 아직 GitHub 업로드/Render 배포 전이다.
+
+- 신규: `POST /v1/extract` $0.01, `POST /v1/korean-text` $0.005,
+  `POST /v1/business-days` $0.005. 기존 `POST /v1/check` $0.01 유지.
+  엔드포인트별 가격은 `PRICE_<ROUTE>_USD`로 덮어쓸 수 있다.
+- 무료: `/v1/sample`에 service 키 추가, `POST /v1/feedback`,
+  `GET /v1/stats`. 개별 피드백은 `FEEDBACK_TOKEN` 설정 시에만 열람 가능하므로
+  배포 시 Render 대시보드에 토큰을 설정할지 mok 결정이 필요하다.
+- 프로브(GET/HEAD 402)는 모든 유료 경로로 일반화했다.
+- 테스트 39개 전부 통과. 실제 x402 SDK 로컬 통합 확인: 4개 유료 경로 모두
+  GET/HEAD/POST 402, 금액 10000/10000/5000/5000 atomic, 본문 accepts 일치,
+  샘플·피드백·통계 정상.
+- 배포 체크리스트: ① 변경 파일 GitHub 업로드 ② Render 재배포
+  ③ `scripts/validate_endpoint.py`로 라이브 검증(신규 경로 포함)
+  ④ 디렉터리(x402scan·Agent402·x402dash·402 Index) 재등록/갱신
+  ⑤ FEEDBACK_TOKEN 설정 여부 결정.
+- 변경 파일: `tools.py`·`catalog.py`·`feedback.py`·`tests/test_batch1.py`(신규),
+  `app.py`, `config.py`, `probe.py`, `mcp_server.py`, `openapi.json`,
+  `service-metadata.json`, `llms.txt`, `listing-copy.md`, `README.md`,
+  `.env.example`, `scripts/validate_endpoint.py`, `tests/test_launch.py`,
+  `DEPLOYMENT.md`.
+- 피드백 확인 절차(아침·저녁 보고): /v1/stats 집계 → Render 로그의
+  feedback 줄 또는 토큰으로 GET /v1/feedback → 수령 주소 입금 확인 →
+  피드백 요지를 보고에 포함.

@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """KoreaDocCheck production app: FastAPI + official x402 SDK middleware.
 
-Payment verification/settlement is delegated to a facilitator:
+Paid routes are declared in catalog.py (per-route pricing); payment
+verification/settlement is delegated to a facilitator:
 - FACILITATOR_PROVIDER=cdp    -> Coinbase CDP Facilitator (needs API keys)
 - FACILITATOR_PROVIDER=public -> https://x402.org/facilitator (TESTNET ONLY)
 
 Safety: config.load_config() refuses to start with a placeholder wallet,
 missing CDP keys, the public facilitator on mainnet, or mainnet without
-ALLOW_MAINNET=true. POST /v1/check is always paid in production (no free
+ALLOW_MAINNET=true. Paid routes are always paid in production (no free
 quota) so unpaid probes and the Bazaar indexer receive a real 402;
 POST /v1/sample stays free. Document text is never stored or logged.
+Agent feedback goes to POST /v1/feedback (see feedback.py).
 """
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import time
 from collections import defaultdict, deque
@@ -22,13 +25,16 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from config import (DESCRIPTION, EXAMPLE_INPUT, INPUT_SCHEMA, OUTPUT_EXAMPLE,
-                    OUTPUT_SCHEMA, TAGS, Config, load_config)
+from catalog import PAID_PATHS, ROUTES, ROUTES_BY_KEY
+from config import DESCRIPTION, Config, load_config
 from core import check_document
+from feedback import FeedbackStore
 from probe import DirectoryProbeMiddleware
+from tools import business_days, extract_fields, korean_text
 
 BASE = Path(__file__).parent
 cfg: Config = load_config()  # raises ConfigError -> process refuses to start
+store = FeedbackStore()
 
 
 def _facilitator_client():
@@ -56,29 +62,31 @@ def _payment_middleware():
     server.register(cfg.network, ExactEvmServerScheme())
     server.register_extension(bazaar_resource_server_extension)
     routes = {
-        "POST /v1/check": RouteConfig(
+        f"POST {route.path}": RouteConfig(
             accepts=[PaymentOption(
                 scheme="exact",
                 pay_to=cfg.pay_to,
-                price=f"${cfg.price_usd}",
+                price=f"${cfg.prices[route.key]}",
                 network=cfg.network,
             )],
-            description=DESCRIPTION,
+            description=route.description,
             mime_type="application/json",
-            service_name="KoreaDocCheck",
-            tags=TAGS,
+            service_name=route.service_name,
+            tags=route.tags,
             extensions=declare_discovery_extension(
-                input=EXAMPLE_INPUT,
-                input_schema=INPUT_SCHEMA,
+                input=route.example_input,
+                input_schema=route.input_schema,
                 body_type="json",
-                output=OutputConfig(example=OUTPUT_EXAMPLE, schema=OUTPUT_SCHEMA),
+                output=OutputConfig(example=route.output_example,
+                                    schema=route.output_schema),
             ),
         )
+        for route in ROUTES
     }
     return PaymentMiddlewareASGI, routes, server
 
 
-app = FastAPI(title="KoreaDocCheck", version="0.2.0", description=DESCRIPTION,
+app = FastAPI(title="KoreaDocCheck", version="0.3.0", description=DESCRIPTION,
               docs_url=None, redoc_url=None)
 
 _hits: dict[str, deque] = defaultdict(deque)
@@ -93,7 +101,8 @@ def _log_usage(event: dict) -> None:
 _middleware_cls, _routes, _server = _payment_middleware()
 app.add_middleware(_middleware_cls, routes=_routes, server=_server)
 
-# Guard added last => outermost: size/rate limits run before payment.
+
+# Guard added after payment => runs before it: size/rate limits first.
 @app.middleware("http")
 async def guard(request: Request, call_next):
     if request.method == "POST" and not request.scope.get("koreadoccheck_probe"):
@@ -114,24 +123,61 @@ async def guard(request: Request, call_next):
 
 # Outermost: directory GET/HEAD probes get the same 402 quote as an unpaid
 # POST, and every 402 body mirrors the PAYMENT-REQUIRED payload (accepts).
-app.add_middleware(DirectoryProbeMiddleware)
+app.add_middleware(DirectoryProbeMiddleware, paid_paths=PAID_PATHS)
 
 
-async def _read_text(request: Request, max_chars: int):
+def _bad(detail: str):
+    return JSONResponse({"error": "bad_request", "detail": detail},
+                        status_code=400)
+
+
+async def _read_json(request: Request):
     try:
         data = await request.json()
     except Exception:
-        return None, JSONResponse({"error": "bad_request",
-                                   "detail": "JSON body required"}, status_code=400)
-    text = data.get("text") if isinstance(data, dict) else None
+        return None, _bad("JSON body required")
+    if not isinstance(data, dict):
+        return None, _bad("JSON object required")
+    return data, None
+
+
+async def _read_text(request: Request, max_chars: int):
+    data, error = await _read_json(request)
+    if error:
+        return None, error
+    text = data.get("text")
     if not isinstance(text, str) or not text.strip():
-        return None, JSONResponse({"error": "bad_request",
-                                   "detail": "text is required"}, status_code=400)
+        return None, _bad("text is required")
     if len(text) > max_chars:
-        return None, JSONResponse(
-            {"error": "text_too_long",
-             "detail": f"text exceeds {max_chars} characters"}, status_code=400)
+        return None, _bad(f"text exceeds {max_chars} characters")
     return (text, data.get("reference_date")), None
+
+
+def _run_tool(key: str, data: dict):
+    """Dispatch a paid tool by catalog key. Raises ValueError on bad input."""
+    if key == "check":
+        text = data.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("text is required")
+        if len(text) > cfg.max_text_chars:
+            raise ValueError(f"text exceeds {cfg.max_text_chars} characters")
+        return check_document(text, data.get("reference_date"),
+                              include_redacted_text=True)
+    if key == "extract":
+        text = data.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("text is required")
+        if len(text) > cfg.max_text_chars:
+            raise ValueError(f"text exceeds {cfg.max_text_chars} characters")
+        return extract_fields(text)
+    if key == "korean-text":
+        if isinstance(data.get("text"), str) \
+                and len(data["text"]) > cfg.max_text_chars:
+            raise ValueError(f"text exceeds {cfg.max_text_chars} characters")
+        return korean_text(data)
+    if key == "business-days":
+        return business_days(data)
+    raise ValueError(f"unknown service: {key}")
 
 
 @app.get("/")
@@ -139,14 +185,20 @@ async def _read_text(request: Request, max_chars: int):
 async def health():
     return {"service": "KoreaDocCheck", "status": "ok", "network": cfg.network,
             "facilitator": cfg.facilitator_provider,
-            "price_usd_per_call": cfg.price_usd}
+            "price_usd_per_call": cfg.price_usd,
+            "paid_endpoints": {r.path: cfg.prices[r.key] for r in ROUTES}}
 
 
 @app.get("/v1/pricing")
 async def pricing():
     return {
         "sample": {"path": "/v1/sample", "price_usd": "0",
-                   "limits": "summary only, text <= 2000 chars"},
+                   "limits": "summary/counts only; pass service=<key>"},
+        "feedback": {"path": "/v1/feedback", "price_usd": "0"},
+        "paid": {r.key: {"path": r.path, "price_usd": cfg.prices[r.key],
+                         "payment": f"x402 exact, USDC on {cfg.network}"}
+                 for r in ROUTES},
+        # Legacy shape kept for existing directory probes.
         "check": {"path": "/v1/check", "price_usd": cfg.price_usd,
                   "payment": f"x402 exact, USDC on {cfg.network}"},
     }
@@ -154,30 +206,113 @@ async def pricing():
 
 @app.post("/v1/sample")
 async def sample(request: Request):
-    parsed, error = await _read_text(request, 2000)
+    data, error = await _read_json(request)
     if error:
         return error
-    text, reference = parsed
-    result = check_document(text, reference, include_redacted_text=False)
-    _log_usage({"endpoint": "sample", "chars": len(text),
-                "sha256_16": hashlib.sha256(text.encode()).hexdigest()[:16],
-                "paid": False})
-    return {"sample": True, "summary": result["summary"],
-            "findings": result["findings"], "disclaimer": result["disclaimer"]}
+    service = data.get("service", "check")
+    if service not in ROUTES_BY_KEY:
+        return _bad(f"unknown service: {service!r}; "
+                    f"supported: {sorted(ROUTES_BY_KEY)}")
+    try:
+        if service == "check":
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip():
+                return _bad("text is required")
+            if len(text) > 2000:
+                return _bad("sample text exceeds 2000 characters")
+            result = check_document(text, data.get("reference_date"),
+                                    include_redacted_text=False)
+            body = {"sample": True, "service": service,
+                    "summary": result["summary"],
+                    "findings": result["findings"],
+                    "disclaimer": result["disclaimer"]}
+        elif service == "extract":
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip():
+                return _bad("text is required")
+            if len(text) > 2000:
+                return _bad("sample text exceeds 2000 characters")
+            result = extract_fields(text)
+            body = {"sample": True, "service": service,
+                    "counts": result["counts"],
+                    "disclaimer": result["disclaimer"],
+                    "note": "Paid /v1/extract returns fields with spans."}
+        elif service == "korean-text":
+            sample_data = dict(data)
+            sample_data.pop("service", None)
+            for field in ("josa", "amounts", "numbers"):
+                if isinstance(sample_data.get(field), list):
+                    sample_data[field] = sample_data[field][:5]
+            if isinstance(sample_data.get("text"), str) \
+                    and len(sample_data["text"]) > 2000:
+                return _bad("sample text exceeds 2000 characters")
+            body = {"sample": True, "service": service,
+                    **korean_text(sample_data),
+                    "note": "Sample limited to 5 items per list."}
+        else:  # business-days: check operation is the free sample
+            body = {"sample": True, "service": service,
+                    **business_days({"operation": "check",
+                                     "date": data.get("date")}),
+                    "note": "Paid /v1/business-days adds add/count/adjust."}
+    except ValueError as exc:
+        return _bad(str(exc))
+    store.record_usage(f"sample:{service}", paid=False)
+    _log_usage({"endpoint": f"sample:{service}", "paid": False})
+    return body
 
 
-@app.post("/v1/check")
-async def check(request: Request):
-    # Reached only after the x402 middleware verified and settled payment.
-    parsed, error = await _read_text(request, cfg.max_text_chars)
+def _paid_handler(key: str):
+    async def handler(request: Request):
+        # Reached only after the x402 middleware settled payment.
+        data, error = await _read_json(request)
+        if error:
+            return error
+        try:
+            result = _run_tool(key, data)
+        except ValueError as exc:
+            return _bad(str(exc))
+        text = data.get("text") if isinstance(data.get("text"), str) else ""
+        store.record_usage(key, paid=True)
+        _log_usage({"endpoint": key, "chars": len(text),
+                    "sha256_16": hashlib.sha256(text.encode()).hexdigest()[:16]
+                    if text else None,
+                    "paid": True, "price_usd": cfg.prices[key],
+                    "network": cfg.network})
+        return result
+    return handler
+
+
+for _route in ROUTES:
+    app.post(_route.path)(_paid_handler(_route.key))
+
+
+@app.post("/v1/feedback")
+async def feedback(request: Request):
+    data, error = await _read_json(request)
     if error:
         return error
-    text, reference = parsed
-    result = check_document(text, reference, include_redacted_text=True)
-    _log_usage({"endpoint": "check", "chars": len(text),
-                "sha256_16": hashlib.sha256(text.encode()).hexdigest()[:16],
-                "paid": True, "price_usd": cfg.price_usd, "network": cfg.network})
-    return result
+    ip = request.client.host if request.client else "unknown"
+    try:
+        return store.add_feedback(data, ip)
+    except ValueError as exc:
+        return _bad(str(exc))
+
+
+@app.get("/v1/feedback")
+async def feedback_list(request: Request):
+    # Individual feedback is private: only with a configured bearer token.
+    if not cfg.feedback_token:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    auth = request.headers.get("authorization", "")
+    token = auth[7:] if auth.lower().startswith("bearer ") else ""
+    if not hmac.compare_digest(token, cfg.feedback_token):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    return {"feedback": store.recent()}
+
+
+@app.get("/v1/stats")
+async def stats():
+    return store.stats()
 
 
 def _static(name: str, media_type: str):

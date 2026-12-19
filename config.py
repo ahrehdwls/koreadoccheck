@@ -75,7 +75,9 @@ class Config:
     pay_to: str
     cdp_api_key_id: str
     cdp_api_key_secret: str
-    price_usd: str
+    price_usd: str  # legacy alias of prices["check"]
+    prices: dict  # route key -> USD price string (see catalog.py)
+    feedback_token: str
     rate_limit_per_minute: int
     max_body_bytes: int
     max_text_chars: int
@@ -97,6 +99,14 @@ def load_config(env: dict | None = None) -> Config:
     key_id = get("CDP_API_KEY_ID")
     key_secret = get("CDP_API_KEY_SECRET")
     price = get("PRICE_USD", "0.01")
+    # Per-route prices; imported lazily to avoid a config<->catalog cycle
+    # (catalog imports the check description/schemas from this module).
+    from catalog import route_prices
+    try:
+        prices = route_prices(env)
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from None
+    price = prices["check"]
 
     if provider not in ("cdp", "public"):
         raise ConfigError(f"FACILITATOR_PROVIDER must be cdp or public, got {provider!r}")
@@ -129,6 +139,8 @@ def load_config(env: dict | None = None) -> Config:
         cdp_api_key_id=key_id,
         cdp_api_key_secret=key_secret,
         price_usd=price,
+        prices=prices,
+        feedback_token=get("FEEDBACK_TOKEN"),
         rate_limit_per_minute=int(get("RATE_LIMIT_PER_MINUTE", "30")),
         max_body_bytes=int(get("MAX_BODY_BYTES", "65536")),
         max_text_chars=int(get("MAX_TEXT_CHARS", "20000")),

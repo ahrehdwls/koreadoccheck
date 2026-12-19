@@ -1,45 +1,58 @@
 # KoreaDocCheck
 
-Deterministic validation API for Korean business document text (invoices, quotes,
-contract excerpts), built for AI agents. No LLM, no external data: same input,
-same output.
+Deterministic Korean tools for AI agents, paid per call via x402 (USDC on
+Base mainnet eip155:8453, exact scheme, no signup or API key). No LLM, no
+external data: same input, same output.
 
-Checks performed in one call:
-- Korean business registration number (사업자등록번호) checksum validity
-- Supply amount / VAT (10%) / total amount arithmetic consistency
-- Calendar date validity, optionally days from a reference date
-- Korean text mojibake (broken encoding) detection with repair candidates
-- PII pattern detection and redaction (phone, email, resident-registration-like)
+Paid endpoints (POST only; unpaid requests receive HTTP 402 with a
+PAYMENT-REQUIRED header and the same payload, including accepts, in the
+JSON body; retry with a PAYMENT-SIGNATURE header to pay):
 
-Important limitation: a valid checksum does not prove a business exists or is
-active, and results are format/arithmetic checks, not tax or legal advice.
+- POST /v1/check — $0.01. Korean business document check: business
+  registration number checksum, supply amount / VAT (10%) / total
+  arithmetic, calendar date validity, Korean mojibake detection, PII
+  redaction. Full result including redacted_text. Text up to 20000 chars.
+  Body: {"text": "...", "reference_date": "2026-12-19"} (date optional)
+- POST /v1/extract — $0.01. Structured extraction from Korean business
+  text: amounts (만원/억원 converted to KRW), dates, phone numbers,
+  emails, business registration numbers with checksum validity, postal
+  codes — each with character spans. Body: {"text": "..."}
+- POST /v1/korean-text — $0.005. Korean text utilities: josa (particle)
+  attachment by batchim rules, contract-style amount in Korean words
+  (금일백일십만원정), character and UTF-8/EUC-KR byte counts, number
+  formatting. Body: {"josa": [{"word": "사과", "pair": "을/를"}],
+  "amounts": [1100000], "text": "안녕하세요", "numbers": [1234567]}
+  (any subset, at least one)
+- POST /v1/business-days — $0.005. Korean business-day arithmetic with
+  confirmed public holidays incl. substitute holidays (2026-2027):
+  operation check/add/count/adjust. Unconfirmed years are refused, never
+  guessed. Body: {"operation": "add", "date": "2026-12-24", "days": 3}
 
-## Endpoints
+Free endpoints:
 
-- POST /v1/sample — free. Summary and findings only, text up to 2000 chars.
-  Body: {"text": "...", "reference_date": "2026-12-19"} (reference_date optional)
-- POST /v1/check — paid, $0.01 USDC per call via x402 (exact scheme) on
-  Base mainnet (eip155:8453). Full result including redacted_text. Unpaid
-  requests receive HTTP 402 with a PAYMENT-REQUIRED header and the same
-  payload (including accepts) in the JSON body; retry with a
-  PAYMENT-SIGNATURE header to pay. Text up to 20000 chars.
-- GET or HEAD /v1/check — directory probe. Returns the same HTTP 402 payment
-  requirements without charge. Payment is accepted on POST only.
+- POST /v1/sample — free sample for any paid service. Pass
+  {"service": "check"|"extract"|"korean-text"|"business-days", ...};
+  returns summary/counts only (text up to 2000 chars, lists up to 5 items).
+- POST /v1/feedback — free agent feedback. Body: {"category":
+  "bug"|"feature_request"|"pricing"|"accuracy"|"other", "message": "..."
+  (<=1000 chars), "endpoint": "/v1/extract", "rating": 1-5}. Feedback is
+  reviewed in the operator's daily report.
+- GET /v1/stats — aggregate usage and feedback counts since start.
+- GET or HEAD on any paid path — directory probe. Returns the same HTTP
+  402 payment requirements without charge. Payment is POST only.
 - GET /v1/pricing — pricing and limits as JSON.
 - GET /openapi.json — OpenAPI 3.1 specification.
 - GET /health — health probe.
 - GET /terms, GET /privacy — terms of service and privacy policy.
 
-## Example
-
-Request:
-{"text": "견적서\n사업자등록번호 123-45-67891\n공급가액 1,000,000원\n부가세 100,000원\n합계금액 1,100,000원\n발행일 2026-12-19"}
-
-Response summary fields: ok, summary (counts), business_numbers, amounts,
-dates, contacts, pii_counts, mojibake, findings, redacted_text, disclaimer.
+Important limitations: a valid checksum does not prove a business exists
+or is active; extraction and redaction are pattern-based; business-day
+results use the confirmed 2026-2027 holiday table and may lag newly
+designated temporary holidays. Results are not tax or legal advice.
 
 ## Data handling
 
 Document text is processed in memory and not stored. Usage logs keep only
-timestamp, endpoint, character count, a truncated SHA-256 hash of the text,
-and payment outcome.
+timestamp, endpoint, character count, a truncated SHA-256 hash of the
+text, and payment outcome. Feedback messages are kept in operator logs
+with a hashed IP; do not include personal data in feedback.

@@ -48,3 +48,23 @@ Try before paying: POST /v1/sample with the same JSON body returns the summary
 and findings for text up to 2000 characters at no charge and without a wallet.
 The paid POST /v1/check adds the full structured result and redacted_text for
 text up to 20000 characters.
+
+
+## 배치 1 확장 엔드포인트 (2026-12-20, 배포 대기)
+
+같은 호스트에 유료 엔드포인트 3개를 추가한다. 각 설명은 catalog.py의
+resource.description 원본이며 500자 이하다. 무료 샘플은 POST /v1/sample에
+service 키를 넣어 호출하고, 에이전트 피드백은 POST /v1/feedback(무료)으로 받는다.
+
+### KoreaDocCheck Extract — POST /v1/extract, $0.01 USDC/call
+Structured extraction from Korean business document text: amounts (만원/억원 units converted to KRW), dates, phone numbers, emails, business registration numbers with checksum validity, and postal codes, each with character spans. Deterministic pattern matching, no LLM. Free counts-only sample at POST /v1/sample with service=extract.
+태그: korea, extraction, document, structured-data, invoice
+
+### KoreaDocCheck Korean Text — POST /v1/korean-text, $0.005 USDC/call
+Korean text utilities for agents generating Korean: josa (particle) attachment by batchim rules (은/는, 이/가, 을/를, 으로/로 incl. rieul exception), contract-style amount in Korean words (금일백일십만원정), character and UTF-8/EUC-KR byte counts, and number formatting. Deterministic, no LLM. Free sample at POST /v1/sample with service=korean-text.
+태그: korea, korean-text, josa, particles, text-utility
+
+### KoreaDocCheck Business Days — POST /v1/business-days, $0.005 USDC/call
+Korean business-day arithmetic using confirmed public holidays incl. substitute holidays (2026-2027): check a date, add/subtract N business days, count business days in a range, or adjust to the next/previous business day. Unconfirmed years are refused, never guessed. Free sample at POST /v1/sample with service=business-days.
+태그: korea, business-days, holidays, calendar, scheduling
+

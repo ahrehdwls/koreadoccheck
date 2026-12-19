@@ -10,6 +10,7 @@ import json
 import sys
 
 from core import check_document
+from tools import business_days, extract_fields, korean_text
 
 TOOLS = [{
     "name": "check_korean_document",
@@ -25,7 +26,46 @@ TOOLS = [{
             "reference_date": {"type": "string", "format": "date"},
         },
     },
-}]
+}, {
+        "name": "extract_korean_fields",
+        "description": ("Extract structured fields (amounts in KRW incl. 만원/억원 "
+                        "units, dates, phones, emails, business numbers, postal "
+                        "codes) with character spans from Korean business text."),
+        "inputSchema": {"type": "object", "required": ["text"],
+                        "properties": {"text": {"type": "string", "maxLength": 20000}}},
+    },
+    {
+        "name": "korean_text_tools",
+        "description": ("Korean text utilities: josa (particle) attachment, "
+                        "contract-style amount in Korean words, character/byte "
+                        "counts, number formatting. Provide any subset of "
+                        "josa/amounts/text/numbers."),
+        "inputSchema": {"type": "object", "properties": {
+            "josa": {"type": "array"}, "amounts": {"type": "array"},
+            "text": {"type": "string"}, "numbers": {"type": "array"}}},
+    },
+    {
+        "name": "korean_business_days",
+        "description": ("Korean business-day arithmetic with confirmed public "
+                        "holidays (2026-2027): operation check/add/count/adjust. "
+                        "Unconfirmed years are refused."),
+        "inputSchema": {"type": "object", "required": ["operation"],
+                        "properties": {"operation": {"type": "string"},
+                                       "date": {"type": "string"},
+                                       "days": {"type": "integer"},
+                                       "from": {"type": "string"},
+                                       "to": {"type": "string"},
+                                       "rule": {"type": "string"}}},
+    },
+]
+
+_HANDLERS = {
+    "check_korean_document": lambda a: check_document(
+        a.get("text", ""), a.get("reference_date")),
+    "extract_korean_fields": lambda a: extract_fields(a.get("text", "")),
+    "korean_text_tools": lambda a: korean_text(a),
+    "korean_business_days": lambda a: business_days(a),
+}
 
 
 def handle(req: dict) -> dict | None:
@@ -33,7 +73,7 @@ def handle(req: dict) -> dict | None:
     if method == "initialize":
         result = {"protocolVersion": "2024-11-05",
                   "capabilities": {"tools": {}},
-                  "serverInfo": {"name": "korea-doc-check", "version": "0.1.0"}}
+                  "serverInfo": {"name": "korea-doc-check", "version": "0.3.0"}}
     elif method == "notifications/initialized":
         return None
     elif method == "ping":
@@ -42,12 +82,13 @@ def handle(req: dict) -> dict | None:
         result = {"tools": TOOLS}
     elif method == "tools/call":
         params = req.get("params") or {}
-        if params.get("name") != "check_korean_document":
+        handler = _HANDLERS.get(params.get("name"))
+        if handler is None:
             return {"jsonrpc": "2.0", "id": rid,
                     "error": {"code": -32602, "message": "unknown tool"}}
         args = params.get("arguments") or {}
         try:
-            checked = check_document(args.get("text", ""), args.get("reference_date"))
+            checked = handler(args)
         except (ValueError, TypeError) as exc:
             return {"jsonrpc": "2.0", "id": rid, "result": {
                 "isError": True,

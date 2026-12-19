@@ -19,7 +19,7 @@ from __future__ import annotations
 import base64
 import json
 
-PAID_PATH = "/v1/check"
+PAID_PATH = "/v1/check"  # legacy default; app passes all paid paths
 PAYMENT_HEADERS = (b"payment-signature", b"x-payment")
 
 
@@ -58,12 +58,12 @@ def _with_body_headers(headers, body: bytes):
 
 
 class DirectoryProbeMiddleware:
-    def __init__(self, app, paid_path: str = PAID_PATH):
+    def __init__(self, app, paid_path: str = PAID_PATH, paid_paths=None):
         self.app = app
-        self.paid_path = paid_path
+        self.paid_paths = set(paid_paths) if paid_paths else {paid_path}
 
     async def __call__(self, scope, receive, send):
-        if scope.get("type") != "http" or scope.get("path") != self.paid_path:
+        if scope.get("type") != "http" or scope.get("path") not in self.paid_paths:
             await self.app(scope, receive, send)
             return
 
@@ -74,8 +74,9 @@ class DirectoryProbeMiddleware:
                 await self._send_json(
                     send, 405,
                     {"error": "method_not_allowed",
-                     "detail": "Payment is only accepted on POST /v1/check; "
-                               "this GET/HEAD probe was not charged."},
+                     "detail": f"Payment is only accepted on POST "
+                               f"{scope.get('path')}; this GET/HEAD probe "
+                               f"was not charged."},
                     extra_headers=[(b"allow", b"POST")],
                     head_only=(method == "HEAD"))
                 return
