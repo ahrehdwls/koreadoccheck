@@ -16,9 +16,9 @@ services:
       - key: FACILITATOR_PROVIDER
         value: cdp
       - key: X402_NETWORK
-        value: eip155:84532
+        value: eip155:8453
       - key: ALLOW_MAINNET
-        value: "false"
+        value: "true"
       - key: PRICE_USD
         value: "0.01"
       - key: RATE_LIMIT_PER_MINUTE
