@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Validate a deployed KoreaDocCheck endpoint without paying.
 
-Checks /health, free /v1/sample, that unpaid POST /v1/check returns 402
-with a decodable PAYMENT-REQUIRED header carrying bazaar discovery
-metadata, and that directory GET/HEAD probes on /v1/check return the same
-402 with `accepts` mirrored in the JSON body.
+Checks /health, free /v1/sample, that unpaid POSTs to every paid route
+return 402 with a decodable PAYMENT-REQUIRED header carrying bazaar
+discovery metadata at the expected per-route price, that directory
+GET/HEAD probes return the same 402 with `accepts` mirrored in the JSON
+body, and that /v1/stats answers.
 Usage: python3 scripts/validate_endpoint.py https://your-host
 """
 import base64
@@ -89,7 +90,30 @@ def main() -> int:
             except Exception:
                 failures.append("get_probe_body_not_json")
 
-    for path in ("/llms.txt", "/openapi.json", "/terms", "/privacy", "/v1/pricing"):
+    # Batch-1 paid routes: per-route pricing must show in the 402 quote.
+    for path, amount in (("/v1/extract", "10000"),
+                         ("/v1/korean-text", "5000"),
+                         ("/v1/business-days", "5000")):
+        for method in ("GET", "POST"):
+            status, headers, body = call(base, method, path,
+                                         {} if method == "POST" else None)
+            print(f"{method} {path} (unpaid) -> {status}")
+            header = headers.get("PAYMENT-REQUIRED")
+            if status != 402 or not header:
+                failures.append(f"{path}_{method.lower()}_not_402")
+                continue
+            quote = json.loads(base64.b64decode(header))
+            got = (quote.get("accepts") or [{}])[0].get("amount")
+            if got != amount:
+                failures.append(f"{path}_amount_{got}_ne_{amount}")
+            try:
+                if not json.loads(body).get("accepts"):
+                    failures.append(f"{path}_body_missing_accepts")
+            except Exception:
+                failures.append(f"{path}_body_not_json")
+
+    for path in ("/llms.txt", "/openapi.json", "/terms", "/privacy",
+                 "/v1/pricing", "/v1/stats"):
         status, _, _ = call(base, "GET", path)
         print(f"GET {path} -> {status}")
         if status != 200:
