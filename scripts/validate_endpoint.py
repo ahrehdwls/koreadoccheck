@@ -93,7 +93,10 @@ def main() -> int:
     # Batch-1 paid routes: per-route pricing must show in the 402 quote.
     for path, amount in (("/v1/extract", "10000"),
                          ("/v1/korean-text", "5000"),
-                         ("/v1/business-days", "5000")):
+                         ("/v1/business-days", "5000"),
+                         ("/v1/html-to-markdown", "2000"),
+                         ("/v1/json-fix", "1000"),
+                         ("/v1/csv-check", "2000")):
         for method in ("GET", "POST"):
             status, headers, body = call(base, method, path,
                                          {} if method == "POST" else None)
