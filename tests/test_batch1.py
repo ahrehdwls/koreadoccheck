@@ -94,13 +94,18 @@ class BusinessDaysTests(unittest.TestCase):
 class CatalogTests(unittest.TestCase):
     def test_routes_and_per_route_prices(self):
         self.assertEqual(PAID_PATHS, ["/v1/check", "/v1/extract",
-                                      "/v1/korean-text", "/v1/business-days"])
+                                      "/v1/korean-text", "/v1/business-days",
+                                      "/v1/html-to-markdown", "/v1/json-fix",
+                                      "/v1/csv-check"])
         prices = route_prices({"PRICE_USD": "0.02",
                                "PRICE_KOREAN_TEXT_USD": "0.003"})
         self.assertEqual(prices["check"], "0.02")  # legacy env honored
         self.assertEqual(prices["extract"], "0.01")
         self.assertEqual(prices["korean-text"], "0.003")
-        self.assertEqual(prices["business-days"], "0.005")
+        self.assertEqual(prices["business-days"], "0.002")
+        self.assertEqual(prices["html-to-markdown"], "0.002")
+        self.assertEqual(prices["json-fix"], "0.001")
+        self.assertEqual(prices["csv-check"], "0.002")
         for route in ROUTES:
             self.assertLessEqual(len(route.description), 500, route.key)
             self.assertLessEqual(len(route.tags), 5, route.key)
@@ -151,7 +156,7 @@ class DiscoveryBatch1Tests(unittest.TestCase):
         self.assertEqual(
             set(spec["x-x402"]["paid_endpoints"]), set(PAID_PATHS))
         meta = json.loads((ROOT / "service-metadata.json").read_text())
-        self.assertEqual(meta["pricing"]["prices_usd"]["korean-text"], "0.005")
+        self.assertEqual(meta["pricing"]["prices_usd"]["korean-text"], "0.002")
         llms = (ROOT / "llms.txt").read_text(encoding="utf-8")
         for path in PAID_PATHS + ["/v1/feedback"]:
             self.assertIn(path, llms)
