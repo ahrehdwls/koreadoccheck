@@ -36,7 +36,7 @@ async def main() -> int:
     import httpx
     from eth_account import Account
     from x402 import x402Client
-    from x402.http.clients.httpx import x402HttpxClient
+    from x402.http.clients.httpx import x402AsyncTransport
     from x402.mechanisms.evm import EthAccountSigner
     from x402.mechanisms.evm.exact import ExactEvmScheme
 
@@ -60,7 +60,11 @@ async def main() -> int:
     print(f"paying from testnet wallet {account.address}")
     client = x402Client()
     client.register("eip155:*", ExactEvmScheme(signer=EthAccountSigner(account)))
-    async with x402HttpxClient(client, timeout=120) as http:
+    # Honor an egress proxy if the environment requires one.
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    transport = x402AsyncTransport(
+        client, transport=httpx.AsyncHTTPTransport(proxy=proxy))
+    async with httpx.AsyncClient(transport=transport, timeout=120) as http:
         resp = await http.post(base + "/v1/check", json=EXAMPLE)
     print("status:", resp.status_code)
     receipt = resp.headers.get("PAYMENT-RESPONSE")
