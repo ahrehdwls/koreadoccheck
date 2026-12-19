@@ -71,8 +71,11 @@ class DiscoveryArtifactTests(unittest.TestCase):
 
     def test_metadata_matches_config(self):
         meta = json.loads((ROOT / "service-metadata.json").read_text(encoding="utf-8"))
-        self.assertEqual(meta["description"], DESCRIPTION)
+        check = next(e for e in meta["endpoints"]
+                     if e["path"] == "/v1/check" and e["method"] == "POST")
+        self.assertEqual(check["summary"], DESCRIPTION)
         self.assertEqual(meta["pricing"]["price_usd"], "0.01")
+        self.assertEqual(meta["pricing"]["prices_usd"]["check"], "0.01")
         self.assertLessEqual(len(meta["tags"]), 5)
 
     def test_llms_and_legal_exist(self):
