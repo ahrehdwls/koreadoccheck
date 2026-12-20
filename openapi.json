@@ -142,7 +142,7 @@
     "contact": {
       "name": "KoreaDocCheck operator (set at launch)"
     },
-    "description": "Deterministic Korean tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key): business document check, structured extraction, Korean text utilities (josa, amount words, metrics), and Korean business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active. General-purpose agent utilities: POST /v1/html-to-markdown ($0.002), /v1/json-fix ($0.001), /v1/csv-check ($0.002).",
+    "description": "Deterministic Korean tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key): business document check, structured extraction, Korean text utilities (josa, amount words, metrics), and Korean business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active. General-purpose agent utilities: POST /v1/html-to-markdown ($0.002), /v1/json-fix ($0.001), /v1/csv-check ($0.002). Verdict tool: POST /v1/x402-quote-check ($0.003) judges a supplied x402 402 quote before payment (pay/caution/do_not_pay, signal-based, not a guarantee).",
     "license": {
       "name": "Proprietary"
     },
@@ -508,7 +508,7 @@
             "description": "Rate limited"
           }
         },
-        "summary": "Free sample (service=check|extract|korean-text|business-days|html-to-markdown|json-fix|csv-check)"
+        "summary": "Free sample (service=check|extract|korean-text|business-days|html-to-markdown|json-fix|csv-check|x402-quote-check)"
       }
     },
     "/v1/extract": {
@@ -1640,25 +1640,37 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "fields": {
-                      "type": "object"
-                    },
-                    "counts": {
-                      "type": "object"
-                    },
-                    "disclaimer": {
+                    "title": {
                       "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "markdown": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "headings": {
+                      "type": "array"
+                    },
+                    "links": {
+                      "type": "array"
+                    },
+                    "images": {
+                      "type": "array"
+                    },
+                    "stats": {
+                      "type": "object"
                     }
                   }
                 },
                 "example": {
-                  "counts": {
-                    "amounts": 3,
-                    "dates": 1,
-                    "phones": 1,
-                    "emails": 0,
-                    "business_numbers": 1,
-                    "postal_codes": 0
+                  "title": "Example",
+                  "markdown": "# Hello\n\nWorld [about](https://example.com/about)",
+                  "stats": {
+                    "estimated_token_reduction_pct": 40.0
                   }
                 }
               }
@@ -1912,25 +1924,36 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "fields": {
-                      "type": "object"
+                    "ok": {
+                      "type": "boolean"
                     },
-                    "counts": {
-                      "type": "object"
+                    "repaired": {
+                      "type": "boolean"
                     },
-                    "disclaimer": {
+                    "repairs_applied": {
+                      "type": "array"
+                    },
+                    "value": {},
+                    "canonical_json": {
                       "type": "string"
+                    },
+                    "schema_valid": {
+                      "type": "boolean"
+                    },
+                    "schema_errors": {
+                      "type": "array"
                     }
                   }
                 },
                 "example": {
-                  "counts": {
-                    "amounts": 3,
-                    "dates": 1,
-                    "phones": 1,
-                    "emails": 0,
-                    "business_numbers": 1,
-                    "postal_codes": 0
+                  "ok": true,
+                  "repaired": true,
+                  "repairs_applied": [
+                    "removed_markdown_fence",
+                    "quoted_unquoted_keys"
+                  ],
+                  "value": {
+                    "name": "kim"
                   }
                 }
               }
@@ -2193,10 +2216,380 @@
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {
-                    "fields": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "delimiter": {
+                      "type": "string"
+                    },
+                    "row_count": {
+                      "type": "integer"
+                    },
+                    "column_count": {
+                      "type": "integer"
+                    },
+                    "headers": {
+                      "type": "array"
+                    },
+                    "issues": {
+                      "type": "array"
+                    },
+                    "columns": {
+                      "type": "array"
+                    },
+                    "records": {
+                      "type": "array"
+                    }
+                  }
+                },
+                "example": {
+                  "ok": true,
+                  "delimiter": ",",
+                  "row_count": 2,
+                  "column_count": 2,
+                  "records": [
+                    {
+                      "name": "kim",
+                      "age": 30
+                    }
+                  ]
+                }
+              }
+            },
+            "headers": {
+              "PAYMENT-RESPONSE": {
+                "description": "Base64-encoded x402 settlement response",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
                       "type": "object"
                     },
-                    "counts": {
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/v1/x402-quote-check": {
+      "get": {
+        "summary": "Directory probe for /v1/x402-quote-check (no charge)",
+        "description": "Unpaid GET/HEAD probe returning the same HTTP 402 quote as an unpaid POST. Payment is POST only; a payment signature on GET/HEAD is refused with 405 and not charged.",
+        "responses": {
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Payment signature sent on GET/HEAD; use POST"
+          }
+        }
+      },
+      "head": {
+        "summary": "Directory probe for /v1/x402-quote-check (no charge)",
+        "responses": {
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "amount": {
+                            "type": "string"
+                          },
+                          "asset": {
+                            "type": "string"
+                          },
+                          "network": {
+                            "type": "string",
+                            "example": "eip155:8453"
+                          },
+                          "payTo": {
+                            "type": "string"
+                          },
+                          "scheme": {
+                            "type": "string"
+                          },
+                          "maxTimeoutSeconds": {
+                            "type": "integer"
+                          }
+                        }
+                      }
+                    },
+                    "resource": {
+                      "type": "object"
+                    },
+                    "extensions": {
+                      "type": "object"
+                    },
+                    "x402Version": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            },
+            "description": "x402 Payment Required (Base mainnet USDC). Body mirrors the PAYMENT-REQUIRED header payload, including accepts.",
+            "headers": {
+              "PAYMENT-REQUIRED": {
+                "description": "Base64-encoded x402 payment requirements",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Payment signature sent on GET/HEAD; use POST"
+          }
+        }
+      },
+      "post": {
+        "summary": "Agent x402 Quote Safety Check, $0.003 USDC per call via x402 (exact scheme)",
+        "description": "Pre-payment safety verdict for an x402 402 quote your agent is about to pay: pass the decoded PAYMENT-REQUIRED payload (or its base64 form) and get pay/caution/do_not_pay with signal-level reasons - canonical USDC asset per network, amount vs your max/advertised price, recipient and network mismatch, testnet detection, timeout and metadata-instruction signals. Supplied quote only; no URL is fetched. Signal-based, not a guarantee. Free sample at POST /v1/sample with service=x402-quote-check.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "payment_required": {
+                    "type": "object"
+                  },
+                  "payment_required_b64": {
+                    "type": "string",
+                    "maxLength": 50000
+                  },
+                  "accepts": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "resource": {},
+                  "x402_version": {
+                    "type": "integer"
+                  },
+                  "expected_pay_to": {
+                    "type": "string"
+                  },
+                  "expected_network": {
+                    "type": "string"
+                  },
+                  "expected_asset": {
+                    "type": "string"
+                  },
+                  "expected_resource_url": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "max_price_usd": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  "advertised_price_usd": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  }
+                }
+              },
+              "example": {
+                "payment_required": {
+                  "x402Version": 2,
+                  "resource": {
+                    "url": "https://api.example.com/v1/thing",
+                    "description": "Example paid endpoint",
+                    "serviceName": "Example",
+                    "mimeType": "application/json"
+                  },
+                  "accepts": [
+                    {
+                      "scheme": "exact",
+                      "network": "eip155:8453",
+                      "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                      "amount": "5000",
+                      "payTo": "0x000000000000000000000000000000000000dEaD",
+                      "maxTimeoutSeconds": 300,
+                      "extra": {
+                        "name": "USD Coin",
+                        "version": "2"
+                      }
+                    }
+                  ],
+                  "extensions": {
+                    "bazaar": {
+                      "info": {}
+                    }
+                  }
+                },
+                "max_price_usd": 0.01,
+                "advertised_price_usd": "0.005"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Structured JSON result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "verdict": {
+                      "type": "string",
+                      "enum": [
+                        "pay",
+                        "caution",
+                        "do_not_pay"
+                      ]
+                    },
+                    "risk_level": {
+                      "type": "string"
+                    },
+                    "safety_score": {
+                      "type": "integer"
+                    },
+                    "best_option_index": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "option_count": {
+                      "type": "integer"
+                    },
+                    "options": {
+                      "type": "array"
+                    },
+                    "signals": {
+                      "type": "array"
+                    },
+                    "summary": {
                       "type": "object"
                     },
                     "disclaimer": {
@@ -2205,13 +2598,16 @@
                   }
                 },
                 "example": {
-                  "counts": {
-                    "amounts": 3,
-                    "dates": 1,
-                    "phones": 1,
-                    "emails": 0,
-                    "business_numbers": 1,
-                    "postal_codes": 0
+                  "verdict": "pay",
+                  "risk_level": "low",
+                  "safety_score": 100,
+                  "best_option_index": 0,
+                  "option_count": 1,
+                  "signals": [],
+                  "summary": {
+                    "critical": 0,
+                    "warning": 0,
+                    "info": 0
                   }
                 }
               }
@@ -2326,6 +2722,9 @@
       },
       "/v1/csv-check": {
         "price_usd_per_call": "0.002"
+      },
+      "/v1/x402-quote-check": {
+        "price_usd_per_call": "0.003"
       }
     },
     "probe": "GET or HEAD on any paid path returns the same 402 payment requirements without charge"

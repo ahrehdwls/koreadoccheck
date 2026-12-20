@@ -12,6 +12,7 @@ import sys
 from core import check_document
 from generic import csv_check, html_to_markdown, json_fix
 from tools import business_days, extract_fields, korean_text
+from verdict import x402_quote_check
 
 TOOLS = [{
     "name": "check_korean_document",
@@ -89,6 +90,28 @@ TOOLS = [{
                                        "has_header": {"type": "boolean"},
                                        "max_rows": {"type": "integer"}}},
     },
+    {
+        "name": "x402_quote_check",
+        "description": ("Pre-payment safety verdict (pay/caution/"
+                        "do_not_pay) for a supplied x402 402 quote: "
+                        "canonical USDC asset per network, amount vs "
+                        "max/advertised price, recipient/network "
+                        "mismatch, testnet, timeout and metadata "
+                        "signals. No URL is fetched; signal-based, "
+                        "not a guarantee."),
+        "inputSchema": {"type": "object", "properties": {
+            "payment_required": {"type": "object"},
+            "payment_required_b64": {"type": "string"},
+            "accepts": {"type": "array"},
+            "resource": {},
+            "x402_version": {"type": "integer"},
+            "expected_pay_to": {"type": "string"},
+            "expected_network": {"type": "string"},
+            "expected_asset": {"type": "string"},
+            "expected_resource_url": {"type": "string"},
+            "max_price_usd": {"type": ["number", "string"]},
+            "advertised_price_usd": {"type": ["number", "string"]}}},
+    },
 ]
 
 _HANDLERS = {
@@ -100,6 +123,7 @@ _HANDLERS = {
     "html_to_markdown": lambda a: html_to_markdown(a),
     "json_fix": lambda a: json_fix(a),
     "csv_check": lambda a: csv_check(a),
+    "x402_quote_check": lambda a: x402_quote_check(a),
 }
 
 

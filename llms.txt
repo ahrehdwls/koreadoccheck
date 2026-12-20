@@ -42,11 +42,22 @@ JSON body; retry with a PAYMENT-SIGNATURE header to pay):
   ragged/duplicate rows, duplicate headers, column types, null rates,
   distinct counts, numeric ranges, typed JSON records.
   Body: {"csv": "...", "max_rows": 100}
+- POST /v1/x402-quote-check — $0.003. Pre-payment safety verdict for an
+  x402 402 quote your agent is about to pay: pay/caution/do_not_pay with
+  signal-level reasons (canonical USDC asset per network, amount vs your
+  max/advertised price, recipient/network mismatch, testnet detection,
+  timeout, metadata-instruction signals). Supplied quote only; no URL
+  is fetched. Signal-based, not a guarantee of safety, seller identity,
+  delivery, or settlement. Body: {"payment_required": {...decoded
+  PAYMENT-REQUIRED payload...}, "max_price_usd": 0.01,
+  "advertised_price_usd": "0.005", "expected_pay_to": "0x..."}
+  (payment_required_b64 or accepts+resource also accepted; expectation
+  fields optional)
 
 Free endpoints:
 
 - POST /v1/sample — free sample for any paid service. Pass
-  {"service": "check"|"extract"|"korean-text"|"business-days"|"html-to-markdown"|"json-fix"|"csv-check", ...};
+  {"service": "check"|"extract"|"korean-text"|"business-days"|"html-to-markdown"|"json-fix"|"csv-check"|"x402-quote-check", ...};
   returns summary/counts only (small inputs; see OpenAPI).
 - POST /v1/feedback — free agent feedback. Body: {"category":
   "bug"|"feature_request"|"pricing"|"accuracy"|"other", "message": "..."
@@ -62,7 +73,9 @@ Free endpoints:
 
 Important limitations: HTML conversion uses supplied HTML only and never
 fetches a URL; JSON repair is conservative and schema validation covers a
-bounded subset; CSV types are inferred. A valid checksum does not prove a business exists
+bounded subset; CSV types are inferred; x402 quote verdicts assess only
+the supplied quote's signals and do not guarantee safety, seller
+identity, delivery, or settlement. A valid checksum does not prove a business exists
 or is active; extraction and redaction are pattern-based; business-day
 results use the confirmed 2026-2027 holiday table and may lag newly
 designated temporary holidays. Results are not tax or legal advice.

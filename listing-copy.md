@@ -86,3 +86,22 @@ Korean business-day arithmetic using confirmed public holidays incl. substitute 
 
 Free samples: POST /v1/sample with service=html-to-markdown|json-fix|csv-check.
 Directory probes: GET/HEAD on each paid path returns the 402 quote.
+
+
+## 배치3 판정형 엔드포인트 (2026-12-20 추가, 미배포)
+
+검증 유틸리티에서 판정형으로 전환하는 첫 상품. 에이전트가 결제 직전
+받은 402 견적(PAYMENT-REQUIRED 페이로드)을 입력받아 pay/caution/
+do_not_pay 판정과 신호별 근거를 반환한다. URL을 가져오지 않아 SSRF
+표면이 없고, 신호 기반이며 안전을 보장하지 않음을 응답에 명시한다.
+설명은 catalog.py가 단일 원본이며 500자 이하를 유지한다.
+
+- `POST /v1/x402-quote-check` $0.003 — Agent x402 Quote Safety Check:
+  pre-payment safety verdict for a supplied x402 402 quote (canonical
+  USDC asset per network, amount vs max/advertised price, recipient/
+  network mismatch, testnet, timeout, metadata-instruction signals).
+  Tags: x402, payment-safety, verification, risk, agents
+
+Free sample: POST /v1/sample with service=x402-quote-check (first
+option only, signal codes only). Directory probe: GET/HEAD on the paid
+path returns the 402 quote.

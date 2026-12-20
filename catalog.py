@@ -221,6 +221,71 @@ ROUTES: list[PaidRoute] = [
                             "issues": {"type": "array"},
                             "columns": {"type": "array"},
                             "records": {"type": "array"}})),
+    PaidRoute(
+        key="x402-quote-check", path="/v1/x402-quote-check",
+        service_name="Agent x402 Quote Safety Check",
+        default_price_usd="0.003",
+        description=(
+            "Pre-payment safety verdict for an x402 402 quote your "
+            "agent is about to pay: pass the decoded PAYMENT-REQUIRED "
+            "payload (or its base64 form) and get pay/caution/"
+            "do_not_pay with signal-level reasons - canonical USDC "
+            "asset per network, amount vs your max/advertised price, "
+            "recipient and network mismatch, testnet detection, "
+            "timeout and metadata-instruction signals. Supplied quote "
+            "only; no URL is fetched. Signal-based, not a guarantee. "
+            "Free sample at POST /v1/sample with "
+            "service=x402-quote-check."),
+        tags=["x402", "payment-safety", "verification", "risk", "agents"],
+        example_input={
+            "payment_required": {
+                "x402Version": 2,
+                "resource": {"url": "https://api.example.com/v1/thing",
+                             "description": "Example paid endpoint",
+                             "serviceName": "Example",
+                             "mimeType": "application/json"},
+                "accepts": [{
+                    "scheme": "exact", "network": "eip155:8453",
+                    "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                    "amount": "5000",
+                    "payTo": "0x000000000000000000000000000000000000dEaD",
+                    "maxTimeoutSeconds": 300,
+                    "extra": {"name": "USD Coin", "version": "2"}}],
+                "extensions": {"bazaar": {"info": {}}}},
+            "max_price_usd": 0.01, "advertised_price_usd": "0.005"},
+        input_schema=_obj({
+            "payment_required": {"type": "object"},
+            "payment_required_b64": {"type": "string",
+                                     "maxLength": 50000},
+            "accepts": {"type": "array", "maxItems": 20,
+                        "items": {"type": "object"}},
+            "resource": {},
+            "x402_version": {"type": "integer"},
+            "expected_pay_to": {"type": "string"},
+            "expected_network": {"type": "string"},
+            "expected_asset": {"type": "string"},
+            "expected_resource_url": {"type": "string",
+                                      "format": "uri"},
+            "max_price_usd": {"type": ["number", "string"]},
+            "advertised_price_usd": {"type": ["number", "string"]},
+        }),
+        output_example={"verdict": "pay", "risk_level": "low",
+                        "safety_score": 100, "best_option_index": 0,
+                        "option_count": 1, "signals": [],
+                        "summary": {"critical": 0, "warning": 0,
+                                    "info": 0}},
+        output_schema=_obj({"verdict": {"type": "string",
+                                       "enum": ["pay", "caution",
+                                                "do_not_pay"]},
+                            "risk_level": {"type": "string"},
+                            "safety_score": {"type": "integer"},
+                            "best_option_index": {"type": ["integer",
+                                                          "null"]},
+                            "option_count": {"type": "integer"},
+                            "options": {"type": "array"},
+                            "signals": {"type": "array"},
+                            "summary": {"type": "object"},
+                            "disclaimer": {"type": "string"}})),
 ]
 
 ROUTES_BY_PATH = {r.path: r for r in ROUTES}

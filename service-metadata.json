@@ -1,13 +1,13 @@
 {
   "category": "developer-tools",
   "data_handling": "Document text is processed in memory and not stored. Usage logs keep only timestamp, endpoint, character count, a truncated SHA-256 hash, and payment outcome.",
-  "description": "Deterministic tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key). General-purpose: HTML to Markdown, LLM JSON repair with schema validation, CSV preflight. Korean niche: business document check, structured extraction, Korean text utilities, business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active.",
+  "description": "Deterministic tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key). General-purpose: HTML to Markdown, LLM JSON repair with schema validation, CSV preflight, x402 quote safety verdict. Korean niche: business document check, structured extraction, Korean text utilities, business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active.",
   "endpoints": [
     {
       "method": "POST",
       "paid": false,
       "path": "/v1/sample",
-      "summary": "Free summary/counts sample; pass service=check|extract|korean-text|business-days|html-to-markdown|json-fix|csv-check"
+      "summary": "Free summary/counts sample; pass service=check|extract|korean-text|business-days|html-to-markdown|json-fix|csv-check|x402-quote-check"
     },
     {
       "method": "POST",
@@ -135,6 +135,19 @@
       "paid": false,
       "path": "/v1/csv-check",
       "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
+    },
+    {
+      "method": "POST",
+      "paid": true,
+      "path": "/v1/x402-quote-check",
+      "price_usd": "0.003",
+      "summary": "Pre-payment safety verdict for an x402 402 quote your agent is about to pay: pass the decoded PAYMENT-REQUIRED payload (or its base64 form) and get pay/caution/do_not_pay with signal-level reasons - canonical USDC asset per network, amount vs your max/advertised price, recipient and network mismatch, testnet detection, timeout and metadata-instruction signals. Supplied quote only; no URL is fetched. Signal-based, not a guarantee. Free sample at POST /v1/sample with service=x402-quote-check."
+    },
+    {
+      "method": "GET",
+      "paid": false,
+      "path": "/v1/x402-quote-check",
+      "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
     }
   ],
   "input_example": {
@@ -165,7 +178,8 @@
     "Format, arithmetic, and pattern checks only; does not verify that a business exists, is active, or is tax-compliant.",
     "VAT check assumes the standard 10% rate; tax-exempt or zero-rated supplies may legitimately differ.",
     "PII redaction and extraction are pattern-based and may miss unusual formats.",
-    "Business-day table covers confirmed Korean holidays for 2026-2027; other years are refused rather than guessed, and newly designated temporary holidays may lag."
+    "Business-day table covers confirmed Korean holidays for 2026-2027; other years are refused rather than guessed, and newly designated temporary holidays may lag.",
+    "x402 quote verdicts are signal-based assessments of the supplied quote only, not a guarantee of safety, seller identity, delivery, or settlement; no URL is fetched."
   ],
   "pricing": {
     "asset": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
@@ -187,7 +201,8 @@
       "business-days": "0.002",
       "html-to-markdown": "0.002",
       "json-fix": "0.001",
-      "csv-check": "0.002"
+      "csv-check": "0.002",
+      "x402-quote-check": "0.003"
     }
   },
   "serviceName": "KoreaDocCheck",

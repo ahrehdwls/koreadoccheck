@@ -179,3 +179,46 @@ mok 지적(한글 서비스 사용수 한계)에 따라 범용 엔드포인트 3
   `openapi.json`, `service-metadata.json`, `llms.txt`, `listing-copy.md`,
   `README.md`, `scripts/validate_endpoint.py`, `tests/test_batch1.py`,
   `tests/test_batch2.py`(신규), `DEPLOYMENT.md`.
+
+## 배치 3 판정형 확장 (2026-12-20, 배포 대기)
+
+상품 전환(검증 유틸리티 → 판정형)의 첫 엔드포인트. 후보 3종 중
+x402 견적 안전성 판정을 선정했다: 패키지 취약점 판정은 외부 DB
+가용성·결정성, 도메인 판정은 DNS/TLS egress와 SSRF 표면이 문제지만,
+이 상품은 호출자가 이미 받은 402 견적을 입력받아 오프라인·결정적으로
+판정하므로 자본 0·무상태·캐시 가능 조건을 모두 만족한다.
+
+- 신규: `POST /v1/x402-quote-check` $0.003
+  (`PRICE_X402_QUOTE_CHECK_USD`로 덮어쓰기 가능). 입력은 디코딩된
+  PAYMENT-REQUIRED 페이로드, 그 base64, 또는 accepts+resource.
+  선택 입력으로 기대 수령 주소·네트워크·자산·리소스 URL, 최대 가격,
+  광고 가격과 대조한다. URL을 가져오지 않는다(SSRF 없음).
+- 판정은 pay/caution/do_not_pay + 신호별 근거이며, 신호 기반이고
+  안전·판매자 신원·이행·정산을 보장하지 않음을 응답 disclaimer에
+  명시한다. 정식 USDC 컨트랙트 표는 Circle 공식 목록 기준
+  (2026-12-20 확인); 표에 없는 네트워크는 추측하지 않고
+  "검증 불가" 신호로 보고한다.
+- 무료 샘플: `/v1/sample` service=x402-quote-check (첫 옵션만,
+  기대값 대조 없이 신호 코드만). GET/HEAD 402 프로브는 카탈로그에서
+  자동 적용된다. MCP 도구 `x402_quote_check` 추가.
+- 부수 수정: openapi.json 배치2 3종의 200 예시/스키마가
+  /v1/extract 것으로 잘못 복제돼 있던 것을 카탈로그 값으로 교체.
+- 테스트 62개 전부 통과(기존 50 + 배치3 12). 로컬 SDK 통합 확인:
+  신규 경로 GET/HEAD/POST 무결제 402, 금액 3000 atomic, 본문 accepts
+  일치, Bazaar discovery 메타데이터 포함, 무료 샘플 판정 정상,
+  기존 경로 금액 불변.
+- 배포 체크리스트: ① 변경 파일 GitHub 업로드(verdict.py·
+  tests/test_batch3.py 신규 포함) ② Render 재배포(환경변수 변경
+  불필요; 가격 변경 시에만 PRICE_X402_QUOTE_CHECK_USD 설정)
+  ③ `scripts/validate_endpoint.py` 라이브 검증(신규 금액 3000,
+  GET/HEAD 프로브 402, 무료 샘플 판정) ④ 디렉터리 재등록/갱신
+  (x402scan·Agent402·x402dash·402 Index·PayAPI Market 등; 판정형
+  문구로 갱신, 외부 등록은 mok 승인 후) ⑤ /v1/stats에서
+  sample:x402-quote-check와 유료 호출 분리 확인 ⑥ 중단 기준:
+  배포 후 60일 유료 0건이면 가격/설명 수정 1회, 추가 60일도
+  0건이면 중단 검토(로드맵 기준 적용).
+- 변경 파일: `verdict.py`(신규), `catalog.py`, `app.py`,
+  `mcp_server.py`, `openapi.json`, `service-metadata.json`,
+  `llms.txt`, `listing-copy.md`, `README.md`,
+  `scripts/validate_endpoint.py`, `tests/test_batch1.py`,
+  `tests/test_batch3.py`(신규), `DEPLOYMENT.md`.

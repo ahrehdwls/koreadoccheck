@@ -32,6 +32,7 @@ from feedback import FeedbackStore
 from generic import csv_check, html_to_markdown, json_fix
 from probe import DirectoryProbeMiddleware
 from tools import business_days, extract_fields, korean_text
+from verdict import x402_quote_check
 
 BASE = Path(__file__).parent
 cfg: Config = load_config()  # raises ConfigError -> process refuses to start
@@ -184,6 +185,8 @@ def _run_tool(key: str, data: dict):
         return json_fix(data)
     if key == "csv-check":
         return csv_check(data)
+    if key == "x402-quote-check":
+        return x402_quote_check(data)
     raise ValueError(f"unknown service: {key}")
 
 
@@ -310,6 +313,37 @@ async def sample(request: Request):
                     "columns": result["columns"],
                     "note": "Paid /v1/csv-check returns typed records "
                             "for up to 1000 rows."}
+        elif service == "x402-quote-check":
+            # Free sample: first payment option only, no caller
+            # expectations/budget comparison, signal codes only.
+            sample_data = {}
+            if isinstance(data.get("payment_required"), dict):
+                quote = dict(data["payment_required"])
+                if isinstance(quote.get("accepts"), list):
+                    quote["accepts"] = quote["accepts"][:1]
+                sample_data["payment_required"] = quote
+            elif isinstance(data.get("accepts"), list):
+                sample_data = {"accepts": data["accepts"][:1],
+                               "resource": data.get("resource"),
+                               "x402_version": data.get("x402_version")}
+            else:
+                return _bad("payment_required or accepts is required "
+                            "for the sample")
+            if len(json.dumps(sample_data)) > 8000:
+                return _bad("sample quote exceeds 8000 characters")
+            result = x402_quote_check(sample_data)
+            body = {"sample": True, "service": service,
+                    "verdict": result["verdict"],
+                    "risk_level": result["risk_level"],
+                    "safety_score": result["safety_score"],
+                    "signals": [{"code": s["code"],
+                                 "severity": s["severity"]}
+                                for s in result["signals"]],
+                    "disclaimer": result["disclaimer"],
+                    "note": "Paid /v1/x402-quote-check judges every "
+                            "option, compares amount/recipient/network "
+                            "with your expectations and budget, and "
+                            "explains each signal."}
         else:  # pragma: no cover - service validated against catalog
             return _bad(f"unknown service: {service!r}")
     except ValueError as exc:

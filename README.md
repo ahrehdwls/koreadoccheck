@@ -20,6 +20,10 @@ AI 에이전트가 웹 콘텐츠·LLM 출력·표 데이터와 한국 사업문�
   JSON Schema 부분집합 검증
 - `POST /v1/csv-check` $0.002 — CSV/TSV 사전점검(구분자·행 불일치·
   중복·열 타입·결측률) + 타입 있는 JSON 레코드
+- `POST /v1/x402-quote-check` $0.003 — 결제 직전 받은 x402 402 견적의
+  안전성 판정(pay/caution/do_not_pay + 신호별 근거; 정식 USDC 자산·
+  금액 대조·수령 주소/네트워크 불일치·테스트넷 탐지). 제공된 견적만
+  판정하고 URL을 가져오지 않음. 신호 기반이며 안전을 보장하지 않음
 
 무료: `POST /v1/sample`(service 키로 각 도구 샘플), `POST /v1/feedback`
 (에이전트 피드백), `GET /v1/stats`(집계), `GET /v1/pricing`
@@ -31,12 +35,13 @@ AI 에이전트가 웹 콘텐츠·LLM 출력·표 데이터와 한국 사업문�
 | `core.py` | 문서 점검 로직 (표준 라이브러리만) |
 | `tools.py` | 배치1 도구: 추출·한국어 텍스트·영업일 (공휴일 표 포함) |
 | `generic.py` | 배치2 범용 도구: HTML→Markdown·JSON 복구·CSV 점검 |
+| `verdict.py` | 배치3 판정 도구: x402 견적 안전성 판정 (URL 미수집) |
 | `catalog.py` | 유료 라우트 레지스트리: 엔드포인트별 가격·설명·스키마 단일 원본 |
 | `feedback.py` | 에이전트 피드백 수집·사용량 집계 |
 | `app.py` | **프로덕션 앱**: FastAPI + 공식 x402 SDK 미들웨어, facilitator 검증·정산 |
 | `config.py` | 설정과 결제 안전장치 (플레이스홀더 지갑·키 없음·메인넷 무단 전환 시 시작 거부) |
 | `server.py` | 로컬 목업 서버 (의존성 없음, 가짜 결제 게이트) |
-| `mcp_server.py` | MCP stdio 서버 (한국 특화 4종 + 범용 3종 도구) |
+| `mcp_server.py` | MCP stdio 서버 (한국 특화 4종 + 범용 3종 + 판정 1종 도구) |
 | `openapi.json`, `llms.txt`, `service-metadata.json` | 에이전트 발견용 산출물 |
 | `listing-copy.md` | Bazaar/Agentic Market 등록용 문구 |
 | `legal/terms.md`, `legal/privacy.md` | 이용약관·개인정보 처리방침 초안 |
