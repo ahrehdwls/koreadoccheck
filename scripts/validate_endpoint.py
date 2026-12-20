@@ -9,6 +9,7 @@ body, and that /v1/stats answers.
 Usage: python3 scripts/validate_endpoint.py https://your-host
 """
 import base64
+import http.client
 import json
 import sys
 import urllib.error
@@ -22,12 +23,21 @@ def call(base, method, path, payload=None):
     req = urllib.request.Request(
         base + path, method=method,
         data=json.dumps(payload).encode() if payload is not None else None,
-        headers={"Content-Type": "application/json"})
+        headers={"Content-Type": "application/json",
+                 "Accept-Encoding": "identity"})
     try:
         with urllib.request.urlopen(req, timeout=90) as resp:
-            return resp.status, resp.headers, resp.read()
+            try:
+                body = resp.read()
+            except http.client.IncompleteRead as exc:
+                body = exc.partial
+            return resp.status, resp.headers, body
     except urllib.error.HTTPError as e:
-        return e.code, e.headers, e.read()
+        try:
+            body = e.read()
+        except http.client.IncompleteRead as exc:
+            body = exc.partial
+        return e.code, e.headers, body
 
 
 def main() -> int:
@@ -96,7 +106,8 @@ def main() -> int:
                          ("/v1/business-days", "5000"),
                          ("/v1/html-to-markdown", "2000"),
                          ("/v1/json-fix", "1000"),
-                         ("/v1/csv-check", "2000")):
+                         ("/v1/csv-check", "2000"),
+                         ("/v1/x402-quote-check", "3000")):
         for method in ("GET", "POST"):
             status, headers, body = call(base, method, path,
                                          {} if method == "POST" else None)
