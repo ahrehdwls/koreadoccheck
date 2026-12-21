@@ -57,6 +57,17 @@ def main() -> int:
     if status != 200 or not json.loads(body).get("sample"):
         failures.append("sample")
 
+    status, _, body = call(base, "POST", "/v1/free",
+                           {"service": "json-fix",
+                            "text": "{name: 'kim', ok: True}"})
+    print(f"POST /v1/free (json-fix) -> {status}")
+    try:
+        free_body = json.loads(body)
+    except Exception:
+        free_body = {}
+    if status != 200 or not free_body.get("_free_tier"):
+        failures.append("free_tier")
+
     status, headers, body = call(base, "POST", "/v1/check", EXAMPLE)
     print(f"POST /v1/check (unpaid) -> {status}")
     if status != 402:
