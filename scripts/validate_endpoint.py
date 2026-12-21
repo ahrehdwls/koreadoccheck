@@ -102,12 +102,15 @@ def main() -> int:
 
     # Batch-1 paid routes: per-route pricing must show in the 402 quote.
     for path, amount in (("/v1/extract", "10000"),
-                         ("/v1/korean-text", "5000"),
-                         ("/v1/business-days", "5000"),
+                         ("/v1/korean-text", "2000"),
+                         ("/v1/business-days", "2000"),
                          ("/v1/html-to-markdown", "2000"),
                          ("/v1/json-fix", "1000"),
                          ("/v1/csv-check", "2000"),
-                         ("/v1/x402-quote-check", "3000")):
+                         ("/v1/x402-quote-check", "3000"),
+                         ("/v1/rag-preflight", "3000"),
+                         ("/v1/payload-preflight", "2000"),
+                         ("/v1/evm-calldata-check", "5000")):
         for method in ("GET", "POST"):
             status, headers, body = call(base, method, path,
                                          {} if method == "POST" else None)
@@ -132,6 +135,22 @@ def main() -> int:
         print(f"GET {path} -> {status}")
         if status != 200:
             failures.append(path)
+
+    # Discovery manifest must list every paid route at catalog prices.
+    status, _, body = call(base, "GET", "/.well-known/x402")
+    print(f"GET /.well-known/x402 -> {status}")
+    if status != 200:
+        failures.append("manifest_not_200")
+    else:
+        resources = json.loads(body).get("resources") or []
+        if len(resources) != 11:
+            failures.append(f"manifest_resources_{len(resources)}_ne_11")
+        for resource in resources:
+            accept = (resource.get("accepts") or [{}])[0]
+            if accept.get("network") != "eip155:8453" \
+                    or not accept.get("payTo") or not accept.get("amount"):
+                failures.append("manifest_bad_accept")
+                break
 
     if failures:
         print("FAILED:", ", ".join(failures))
