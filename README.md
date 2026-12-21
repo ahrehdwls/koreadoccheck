@@ -24,6 +24,14 @@ AI 에이전트가 웹 콘텐츠·LLM 출력·표 데이터와 한국 사업문�
   안전성 판정(pay/caution/do_not_pay + 신호별 근거; 정식 USDC 자산·
   금액 대조·수령 주소/네트워크 불일치·테스트넷 탐지). 제공된 견적만
   판정하고 URL을 가져오지 않음. 신호 기반이며 안전을 보장하지 않음
+- `POST /v1/rag-preflight` $0.003 — 제공 텍스트/HTML의 RAG 투입 판정
+  (ready/caution/not_ready) + 정제·가린 Markdown, 토큰 추정,
+  PII/시크릿/지시문구 스캔, 청크 계획. URL을 가져오지 않음
+- `POST /v1/payload-preflight` $0.002 — LLM/툴콜 JSON 페이로드 판정 +
+  복구·canonical JSON·추론 스키마·중복키 탐지·시크릿/PII 스캔
+- `POST /v1/evm-calldata-check` $0.005 — 서명 전 EVM calldata 판정
+  (sign/caution/do_not_sign): approve/transfer/permit/Permit2/multicall
+  디코드, 무제한 승인·의도 불일치 플래그. 정적 디코드만, RPC 없음
 
 무료: `POST /v1/sample`(service 키로 각 도구 샘플), `POST /v1/feedback`
 (에이전트 피드백), `GET /v1/stats`(집계), `GET /v1/pricing`
@@ -36,12 +44,14 @@ AI 에이전트가 웹 콘텐츠·LLM 출력·표 데이터와 한국 사업문�
 | `tools.py` | 배치1 도구: 추출·한국어 텍스트·영업일 (공휴일 표 포함) |
 | `generic.py` | 배치2 범용 도구: HTML→Markdown·JSON 복구·CSV 점검 |
 | `verdict.py` | 배치3 판정 도구: x402 견적 안전성 판정 (URL 미수집) |
+| `preflight.py` | 배치4 판정 번들: RAG 투입·JSON 페이로드·EVM calldata 판정 |
+| `manifest.py` | `/.well-known/x402` 발견 매니페스트 (카탈로그에서 생성) |
 | `catalog.py` | 유료 라우트 레지스트리: 엔드포인트별 가격·설명·스키마 단일 원본 |
 | `feedback.py` | 에이전트 피드백 수집·사용량 집계 |
 | `app.py` | **프로덕션 앱**: FastAPI + 공식 x402 SDK 미들웨어, facilitator 검증·정산 |
 | `config.py` | 설정과 결제 안전장치 (플레이스홀더 지갑·키 없음·메인넷 무단 전환 시 시작 거부) |
 | `server.py` | 로컬 목업 서버 (의존성 없음, 가짜 결제 게이트) |
-| `mcp_server.py` | MCP stdio 서버 (한국 특화 4종 + 범용 3종 + 판정 1종 도구) |
+| `mcp_server.py` | MCP stdio 서버 (한국 특화 4종 + 범용 3종 + 판정 4종 도구) |
 | `openapi.json`, `llms.txt`, `service-metadata.json` | 에이전트 발견용 산출물 |
 | `listing-copy.md` | Bazaar/Agentic Market 등록용 문구 |
 | `legal/terms.md`, `legal/privacy.md` | 이용약관·개인정보 처리방침 초안 |

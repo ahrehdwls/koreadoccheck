@@ -105,3 +105,31 @@ do_not_pay 판정과 신호별 근거를 반환한다. URL을 가져오지 않�
 Free sample: POST /v1/sample with service=x402-quote-check (first
 option only, signal codes only). Directory probe: GET/HEAD on the paid
 path returns the 402 quote.
+
+
+## 배치4 벤치마크 판정 번들 (2026-12-22 추가, 미배포)
+
+상위 판매자 벤치마크 반영: 원자료가 아닌 판정을, 번들로 한 번에.
+전부 제공 입력만 처리하고 URL·RPC·업스트림을 가져오지 않는다.
+입력 오류(400)는 정산 전에 차단되어 과금되지 않는다.
+설명은 catalog.py가 단일 원본이며 500자 이하를 유지한다.
+
+- `POST /v1/rag-preflight` $0.003 — Agent RAG Ingest Preflight:
+  ready/caution/not_ready verdict for supplied text/HTML with cleaned
+  and redacted Markdown, token estimate, PII/secret/instruction
+  screening and a chunk plan. No URL fetched.
+  Tags: rag, ingest, markdown, pii, preflight
+- `POST /v1/payload-preflight` $0.002 — Agent Payload Preflight:
+  ready/caution/not_ready verdict for LLM/tool-call JSON with repair,
+  canonical JSON, inferred schema, duplicate-key and secret/PII
+  screening. Tags: json, tool-call, validation, preflight, llm-output
+- `POST /v1/evm-calldata-check` $0.005 — Agent EVM Calldata Safety
+  Check: sign/caution/do_not_sign verdict decoding ERC-20
+  approve/transfer, setApprovalForAll, permit, Permit2 and multicall;
+  flags unlimited approvals and intent mismatch. Static decode only.
+  Tags: evm, calldata, approval, payment-safety, agents
+
+Free samples: POST /v1/sample with
+service=rag-preflight|payload-preflight|evm-calldata-check.
+Discovery manifest: GET /.well-known/x402 lists all 11 paid routes.
+Directory probes: GET/HEAD on each paid path returns the 402 quote.

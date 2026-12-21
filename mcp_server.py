@@ -11,6 +11,7 @@ import sys
 
 from core import check_document
 from generic import csv_check, html_to_markdown, json_fix
+from preflight import evm_calldata_check, payload_preflight, rag_preflight
 from tools import business_days, extract_fields, korean_text
 from verdict import x402_quote_check
 
@@ -112,6 +113,44 @@ TOOLS = [{
             "max_price_usd": {"type": ["number", "string"]},
             "advertised_price_usd": {"type": ["number", "string"]}}},
     },
+    {
+        "name": "rag_preflight",
+        "description": ("Ingest verdict (ready/caution/not_ready) for "
+                        "supplied text or HTML before RAG/LLM use: "
+                        "cleaned Markdown, redacted copy, token "
+                        "estimate, PII/secret/instruction screening, "
+                        "chunk plan. No URL is fetched."),
+        "inputSchema": {"type": "object", "properties": {
+            "text": {"type": "string"}, "html": {"type": "string"},
+            "base_url": {"type": "string"},
+            "chunk_chars": {"type": "integer"}}},
+    },
+    {
+        "name": "payload_preflight",
+        "description": ("Ready/caution/not_ready verdict for an LLM or "
+                        "tool-call JSON payload: repair, canonical "
+                        "JSON, inferred schema, schema validation, "
+                        "duplicate keys, secret/PII screening."),
+        "inputSchema": {"type": "object", "required": ["text"],
+                        "properties": {"text": {"type": "string"},
+                                       "schema": {"type": "object"}}},
+    },
+    {
+        "name": "evm_calldata_check",
+        "description": ("Pre-signing verdict (sign/caution/do_not_sign) "
+                        "for supplied EVM calldata: decodes ERC-20 "
+                        "approve/transfer, setApprovalForAll, permit, "
+                        "Permit2 and multicall; flags unlimited "
+                        "approvals and intent mismatch. Static decode "
+                        "only, no RPC or simulation."),
+        "inputSchema": {"type": "object", "required": ["calldata"],
+                        "properties": {
+                            "calldata": {"type": "string"},
+                            "to": {"type": "string"},
+                            "value_wei": {"type": ["integer", "string"]},
+                            "decimals": {"type": "integer"},
+                            "intent": {"type": "object"}}},
+    },
 ]
 
 _HANDLERS = {
@@ -124,6 +163,9 @@ _HANDLERS = {
     "json_fix": lambda a: json_fix(a),
     "csv_check": lambda a: csv_check(a),
     "x402_quote_check": lambda a: x402_quote_check(a),
+    "rag_preflight": lambda a: rag_preflight(a),
+    "payload_preflight": lambda a: payload_preflight(a),
+    "evm_calldata_check": lambda a: evm_calldata_check(a),
 }
 
 

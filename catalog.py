@@ -286,6 +286,128 @@ ROUTES: list[PaidRoute] = [
                             "signals": {"type": "array"},
                             "summary": {"type": "object"},
                             "disclaimer": {"type": "string"}})),
+    PaidRoute(
+        key="rag-preflight", path="/v1/rag-preflight",
+        service_name="Agent RAG Ingest Preflight",
+        default_price_usd="0.003",
+        description=(
+            "One-call ingest verdict (ready/caution/not_ready) for "
+            "supplied text or HTML before RAG or LLM use: cleaned "
+            "Markdown, redacted copy, language/script profile, token "
+            "estimate, mojibake and duplicate-line checks, "
+            "PII/secret/instruction-phrase screening, and a chunk "
+            "plan. No URL is fetched; your content goes nowhere else. "
+            "Free sample at POST /v1/sample with service=rag-preflight."),
+        tags=["rag", "ingest", "markdown", "pii", "preflight"],
+        example_input={"html": ("<html><head><title>Release notes</title>"
+                                "</head><body><nav>menu</nav><h1>Release "
+                                "notes</h1><p>Version 2 ships faster "
+                                "sync and offline mode for field teams.</p>"
+                                "</body></html>"),
+                       "chunk_chars": 2000},
+        input_schema=_obj({
+            "text": {"type": "string", "minLength": 1, "maxLength": 50000},
+            "html": {"type": "string", "minLength": 1, "maxLength": 50000},
+            "base_url": {"type": "string", "format": "uri"},
+            "chunk_chars": {"type": "integer", "minimum": 200,
+                            "maximum": 20000},
+        }),
+        output_example={"verdict": "ready", "reasons": [],
+                        "cleaned_markdown": "# Release notes\n\nVersion 2 "
+                                            "ships faster sync.",
+                        "tokens": {"estimated_tokens": 12}},
+        output_schema=_obj({"verdict": {"type": "string",
+                                       "enum": ["ready", "caution",
+                                                "not_ready"]},
+                            "reasons": {"type": "array"},
+                            "cleaned_markdown": {"type": "string"},
+                            "redacted_markdown": {"type": "string"},
+                            "language": {"type": "object"},
+                            "tokens": {"type": "object"},
+                            "chunk_plan": {"type": "object"},
+                            "disclaimer": {"type": "string"}})),
+    PaidRoute(
+        key="payload-preflight", path="/v1/payload-preflight",
+        service_name="Agent Payload Preflight",
+        default_price_usd="0.002",
+        description=(
+            "One-call ready/caution/not_ready verdict for an LLM or "
+            "tool-call JSON payload: repair of common JSON breakage, "
+            "canonical JSON, inferred schema, optional schema "
+            "validation with error paths, duplicate-key detection, "
+            "secret/PII screening and token estimate. Send the "
+            "canonical form, not the raw model output. Free sample "
+            "at POST /v1/sample with service=payload-preflight."),
+        tags=["json", "tool-call", "validation", "preflight", "llm-output"],
+        example_input={"text": ("```json\n{tool: 'search', args: "
+                                "{query: 'base usdc', limit: 5,},}\n```"),
+                       "schema": {"type": "object",
+                                  "required": ["tool", "args"]}},
+        input_schema=_obj({
+            "text": {"type": "string", "minLength": 1, "maxLength": 50000},
+            "schema": {"type": "object"},
+        }, ["text"]),
+        output_example={"verdict": "caution", "ok": True,
+                        "canonical_json": "{\"args\":{\"limit\":5,"
+                                          "\"query\":\"base usdc\"},"
+                                          "\"tool\":\"search\"}"},
+        output_schema=_obj({"verdict": {"type": "string",
+                                       "enum": ["ready", "caution",
+                                                "not_ready"]},
+                            "reasons": {"type": "array"},
+                            "ok": {"type": "boolean"},
+                            "canonical_json": {"type": "string"},
+                            "inferred_schema": {"type": "object"},
+                            "schema_valid": {"type": "boolean"},
+                            "duplicate_keys": {"type": "array"},
+                            "disclaimer": {"type": "string"}})),
+    PaidRoute(
+        key="evm-calldata-check", path="/v1/evm-calldata-check",
+        service_name="Agent EVM Calldata Safety Check",
+        default_price_usd="0.005",
+        description=(
+            "Pre-signing verdict (sign/caution/do_not_sign) for "
+            "supplied EVM calldata: decodes ERC-20 "
+            "approve/transfer/transferFrom, setApprovalForAll, "
+            "EIP-2612 permit, Permit2 approve and multicall; flags "
+            "unlimited approvals, zero recipients, expired permits "
+            "and recipient/amount mismatch vs your intent, with "
+            "EIP-55 checksum checks. Static decode only, no RPC or "
+            "simulation. Free sample at POST /v1/sample with "
+            "service=evm-calldata-check."),
+        tags=["evm", "calldata", "approval", "payment-safety", "agents"],
+        example_input={
+            "calldata": ("0x095ea7b3000000000000000000000000"
+                         "1111111111111111111111111111111111111111"
+                         "0000000000000000000000000000000000000000"
+                         "00000000000000000f4240"),
+            "to": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "decimals": 6,
+            "intent": {"recipient":
+                       "0x1111111111111111111111111111111111111111",
+                       "amount": "1000000"}},
+        input_schema=_obj({
+            "calldata": {"type": "string", "minLength": 2,
+                         "maxLength": 100002},
+            "to": {"type": "string"},
+            "value_wei": {"type": ["integer", "string"]},
+            "decimals": {"type": "integer", "minimum": 0, "maximum": 36},
+            "intent": _obj({
+                "recipient": {"type": "string"},
+                "amount": {"type": ["integer", "string"]},
+            }),
+            "reference_time": {"type": "integer"},
+        }, ["calldata"]),
+        output_example={"verdict": "sign", "reasons": [],
+                        "decoded": {"function": "approve"},
+                        "amount_human": "1"},
+        output_schema=_obj({"verdict": {"type": "string",
+                                       "enum": ["sign", "caution",
+                                                "do_not_sign"]},
+                            "reasons": {"type": "array"},
+                            "decoded": {"type": "object"},
+                            "amount_human": {"type": ["string", "null"]},
+                            "disclaimer": {"type": "string"}})),
 ]
 
 ROUTES_BY_PATH = {r.path: r for r in ROUTES}

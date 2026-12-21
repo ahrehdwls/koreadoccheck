@@ -1,13 +1,13 @@
 {
   "category": "developer-tools",
   "data_handling": "Document text is processed in memory and not stored. Usage logs keep only timestamp, endpoint, character count, a truncated SHA-256 hash, and payment outcome.",
-  "description": "Deterministic tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key). General-purpose: HTML to Markdown, LLM JSON repair with schema validation, CSV preflight, x402 quote safety verdict. Korean niche: business document check, structured extraction, Korean text utilities, business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active.",
+  "description": "Deterministic tools for AI agents, paid per call via x402 (USDC on Base mainnet, no signup or API key). General-purpose: HTML to Markdown, LLM JSON repair with schema validation, CSV preflight, x402 quote safety verdict. Korean niche: business document check, structured extraction, Korean text utilities, business-day arithmetic. Free samples at POST /v1/sample; agent feedback at POST /v1/feedback. Checksum validity does not prove a business exists or is active. Verdict bundles: RAG ingest preflight, JSON payload preflight, EVM calldata pre-signing check (supplied input only, no fetch).",
   "endpoints": [
     {
       "method": "POST",
       "paid": false,
       "path": "/v1/sample",
-      "summary": "Free summary/counts sample; pass service=check|extract|korean-text|business-days|html-to-markdown|json-fix|csv-check|x402-quote-check"
+      "summary": "Free summary/counts sample; pass service=check|extract|korean-text|business-days|html-to-markdown|json-fix|csv-check|x402-quote-check|rag-preflight|payload-preflight|evm-calldata-check"
     },
     {
       "method": "POST",
@@ -148,6 +148,45 @@
       "paid": false,
       "path": "/v1/x402-quote-check",
       "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
+    },
+    {
+      "method": "POST",
+      "paid": true,
+      "path": "/v1/rag-preflight",
+      "price_usd": "0.003",
+      "summary": "One-call ingest verdict (ready/caution/not_ready) for supplied text or HTML before RAG or LLM use: cleaned Markdown, redacted copy, language/script profile, token estimate, mojibake and duplicate-line checks, PII/secret/instruction-phrase screening, and a chunk plan. No URL is fetched; your content goes nowhere else. Free sample at POST /v1/sample with service=rag-preflight."
+    },
+    {
+      "method": "POST",
+      "paid": true,
+      "path": "/v1/payload-preflight",
+      "price_usd": "0.002",
+      "summary": "One-call ready/caution/not_ready verdict for an LLM or tool-call JSON payload: repair of common JSON breakage, canonical JSON, inferred schema, optional schema validation with error paths, duplicate-key detection, secret/PII screening and token estimate. Send the canonical form, not the raw model output. Free sample at POST /v1/sample with service=payload-preflight."
+    },
+    {
+      "method": "POST",
+      "paid": true,
+      "path": "/v1/evm-calldata-check",
+      "price_usd": "0.005",
+      "summary": "Pre-signing verdict (sign/caution/do_not_sign) for supplied EVM calldata: decodes ERC-20 approve/transfer/transferFrom, setApprovalForAll, EIP-2612 permit, Permit2 approve and multicall; flags unlimited approvals, zero recipients, expired permits and recipient/amount mismatch vs your intent, with EIP-55 checksum checks. Static decode only, no RPC or simulation. Free sample at POST /v1/sample with service=evm-calldata-check."
+    },
+    {
+      "method": "GET",
+      "paid": false,
+      "path": "/v1/rag-preflight",
+      "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
+    },
+    {
+      "method": "GET",
+      "paid": false,
+      "path": "/v1/payload-preflight",
+      "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
+    },
+    {
+      "method": "GET",
+      "paid": false,
+      "path": "/v1/evm-calldata-check",
+      "summary": "Directory probe: HTTP 402 payment requirements in header and body; payment is POST only"
     }
   ],
   "input_example": {
@@ -202,15 +241,18 @@
       "html-to-markdown": "0.002",
       "json-fix": "0.001",
       "csv-check": "0.002",
-      "x402-quote-check": "0.003"
+      "x402-quote-check": "0.003",
+      "rag-preflight": "0.003",
+      "payload-preflight": "0.002",
+      "evm-calldata-check": "0.005"
     }
   },
   "serviceName": "KoreaDocCheck",
   "tags": [
-    "korea",
-    "document-check",
-    "extraction",
-    "korean-text",
-    "business-days"
+    "rag",
+    "preflight",
+    "evm",
+    "verdict",
+    "document-check"
   ]
 }

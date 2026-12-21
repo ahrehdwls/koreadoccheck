@@ -53,11 +53,29 @@ JSON body; retry with a PAYMENT-SIGNATURE header to pay):
   "advertised_price_usd": "0.005", "expected_pay_to": "0x..."}
   (payment_required_b64 or accepts+resource also accepted; expectation
   fields optional)
+- POST /v1/rag-preflight — $0.003. One-call ingest verdict
+  (ready/caution/not_ready) for supplied text or HTML before RAG/LLM
+  use: cleaned Markdown, redacted copy, language/script profile,
+  token estimate, mojibake/duplicate checks, PII/secret/instruction
+  screening, chunk plan. No URL is fetched.
+  Body: {"html": "...", "chunk_chars": 2000} or {"text": "..."}
+- POST /v1/payload-preflight — $0.002. One-call verdict for an LLM or
+  tool-call JSON payload: repair, canonical JSON, inferred schema,
+  optional schema validation, duplicate-key detection, secret/PII
+  screening, token estimate. Body: {"text": "...", "schema": {...}}
+- POST /v1/evm-calldata-check — $0.005. Pre-signing verdict
+  (sign/caution/do_not_sign) for supplied EVM calldata: decodes ERC-20
+  approve/transfer/transferFrom, setApprovalForAll, EIP-2612 permit,
+  Permit2 approve, multicall; flags unlimited approvals, zero
+  recipients, expired permits, intent mismatch, EIP-55 checksum
+  issues. Static decode only, no RPC or simulation.
+  Body: {"calldata": "0x...", "decimals": 6,
+  "intent": {"recipient": "0x...", "amount": "1000000"}}
 
 Free endpoints:
 
 - POST /v1/sample — free sample for any paid service. Pass
-  {"service": "check"|"extract"|"korean-text"|"business-days"|"html-to-markdown"|"json-fix"|"csv-check"|"x402-quote-check", ...};
+  {"service": "check"|"extract"|"korean-text"|"business-days"|"html-to-markdown"|"json-fix"|"csv-check"|"x402-quote-check"|"rag-preflight"|"payload-preflight"|"evm-calldata-check", ...};
   returns summary/counts only (small inputs; see OpenAPI).
 - POST /v1/feedback — free agent feedback. Body: {"category":
   "bug"|"feature_request"|"pricing"|"accuracy"|"other", "message": "..."
@@ -68,6 +86,8 @@ Free endpoints:
   402 payment requirements without charge. Payment is POST only.
 - GET /v1/pricing — pricing and limits as JSON.
 - GET /openapi.json — OpenAPI 3.1 specification.
+- GET /.well-known/x402 — x402 discovery manifest (all paid routes,
+  prices, network, receiving address).
 - GET /health — health probe.
 - GET /terms, GET /privacy — terms of service and privacy policy.
 

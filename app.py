@@ -30,6 +30,8 @@ from config import DESCRIPTION, Config, load_config
 from core import check_document
 from feedback import FeedbackStore
 from generic import csv_check, html_to_markdown, json_fix
+from manifest import build_manifest
+from preflight import evm_calldata_check, payload_preflight, rag_preflight
 from probe import DirectoryProbeMiddleware
 from tools import business_days, extract_fields, korean_text
 from verdict import x402_quote_check
@@ -187,6 +189,12 @@ def _run_tool(key: str, data: dict):
         return csv_check(data)
     if key == "x402-quote-check":
         return x402_quote_check(data)
+    if key == "rag-preflight":
+        return rag_preflight(data)
+    if key == "payload-preflight":
+        return payload_preflight(data)
+    if key == "evm-calldata-check":
+        return evm_calldata_check(data)
     raise ValueError(f"unknown service: {key}")
 
 
@@ -344,6 +352,56 @@ async def sample(request: Request):
                             "option, compares amount/recipient/network "
                             "with your expectations and budget, and "
                             "explains each signal."}
+        elif service == "rag-preflight":
+            sample_data = {k: data.get(k) for k in
+                           ("text", "html", "base_url", "chunk_chars")
+                           if data.get(k) is not None}
+            raw = sample_data.get("text") or sample_data.get("html") or ""
+            if not isinstance(raw, str) or not raw.strip():
+                return _bad("text or html is required")
+            if len(raw) > 4000:
+                return _bad("sample input exceeds 4000 characters")
+            result = rag_preflight(sample_data)
+            body = {"sample": True, "service": service,
+                    "verdict": result["verdict"],
+                    "reasons": result["reasons"],
+                    "markdown_preview": result["redacted_markdown"][:500],
+                    "tokens": result["tokens"],
+                    "disclaimer": result["disclaimer"],
+                    "note": "Paid /v1/rag-preflight returns the full "
+                            "cleaned and redacted Markdown, chunk plan "
+                            "and screening detail for up to 50000 chars."}
+        elif service == "payload-preflight":
+            text = data.get("text")
+            if not isinstance(text, str) or not text.strip():
+                return _bad("text is required")
+            if len(text) > 2000:
+                return _bad("sample text exceeds 2000 characters")
+            result = payload_preflight({"text": text})
+            body = {"sample": True, "service": service,
+                    "verdict": result["verdict"],
+                    "reasons": result["reasons"],
+                    "canonical_preview":
+                        (result.get("canonical_json") or "")[:500],
+                    "disclaimer": result["disclaimer"],
+                    "note": "Paid /v1/payload-preflight adds schema "
+                            "validation, inferred schema and the full "
+                            "canonical payload."}
+        elif service == "evm-calldata-check":
+            calldata = data.get("calldata")
+            if not isinstance(calldata, str) or not calldata.strip():
+                return _bad("calldata is required")
+            if len(calldata) > 2000:
+                return _bad("sample calldata exceeds 2000 characters")
+            result = evm_calldata_check({"calldata": calldata})
+            body = {"sample": True, "service": service,
+                    "verdict": result["verdict"],
+                    "reasons": result["reasons"],
+                    "decoded": result["decoded"],
+                    "disclaimer": result["disclaimer"],
+                    "note": "Paid /v1/evm-calldata-check compares "
+                            "recipient/amount with your intent and "
+                            "checks EIP-55 checksums."}
         else:  # pragma: no cover - service validated against catalog
             return _bad(f"unknown service: {service!r}")
     except ValueError as exc:
@@ -438,3 +496,11 @@ async def service_metadata():
 @app.get("/openapi.json", include_in_schema=False)
 async def openapi_json():
     return _static("openapi.json", "application/json")
+
+
+@app.get("/.well-known/x402", include_in_schema=False)
+@app.get("/.well-known/x402.json", include_in_schema=False)
+@app.get("/agents.json", include_in_schema=False)
+async def x402_manifest(request: Request):
+    base = cfg.public_base_url or str(request.base_url).rstrip("/")
+    return build_manifest(base, cfg.network, cfg.pay_to, cfg.prices)
