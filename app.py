@@ -29,9 +29,13 @@ from catalog import PAID_PATHS, ROUTES, ROUTES_BY_KEY
 from config import DESCRIPTION, Config, load_config
 from core import check_document
 from feedback import FeedbackStore
+from freetier import (FreeTierError, FreeTierLimiter, daily_limit,
+                      free_tier_info, prepare_free_input, promo_active,
+                      promo_until)
 from generic import csv_check, html_to_markdown, json_fix
 from manifest import build_manifest
 from preflight import evm_calldata_check, payload_preflight, rag_preflight
+from prevalidate import PrevalidateMiddleware
 from probe import DirectoryProbeMiddleware
 from tools import business_days, extract_fields, korean_text
 from verdict import x402_quote_check
@@ -39,6 +43,7 @@ from verdict import x402_quote_check
 BASE = Path(__file__).parent
 cfg: Config = load_config()  # raises ConfigError -> process refuses to start
 store = FeedbackStore()
+free_limiter = FreeTierLimiter(limit=daily_limit())
 
 
 def _facilitator_client():
@@ -90,8 +95,8 @@ def _payment_middleware():
     return PaymentMiddlewareASGI, routes, server
 
 
-app = FastAPI(title="KoreaDocCheck", version="0.3.0", description=DESCRIPTION,
-              docs_url=None, redoc_url=None)
+app = FastAPI(title="KoreaDocCheck", version="0.4.0", description=DESCRIPTION,
+              docs_url=None, redoc_url=None, openapi_url=None)
 
 _hits: dict[str, deque] = defaultdict(deque)
 
@@ -100,61 +105,6 @@ def _log_usage(event: dict) -> None:
     # Stdout only (host filesystem is ephemeral); never the document text.
     print(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                       **event}, ensure_ascii=False), flush=True)
-
-
-_middleware_cls, _routes, _server = _payment_middleware()
-app.add_middleware(_middleware_cls, routes=_routes, server=_server)
-
-
-# Guard added after payment => runs before it: size/rate limits first.
-@app.middleware("http")
-async def guard(request: Request, call_next):
-    if request.method == "POST" and not request.scope.get("koreadoccheck_probe"):
-        length = int(request.headers.get("content-length") or 0)
-        if length > cfg.max_body_bytes:
-            return JSONResponse({"error": "body_too_large"}, status_code=413)
-        ip = request.client.host if request.client else "unknown"
-        now = time.time()
-        bucket = _hits[ip]
-        while bucket and bucket[0] < now - 60:
-            bucket.popleft()
-        if len(bucket) >= cfg.rate_limit_per_minute:
-            return JSONResponse({"error": "rate_limited"}, status_code=429,
-                                headers={"Retry-After": "60"})
-        bucket.append(now)
-    return await call_next(request)
-
-
-# Outermost: directory GET/HEAD probes get the same 402 quote as an unpaid
-# POST, and every 402 body mirrors the PAYMENT-REQUIRED payload (accepts).
-app.add_middleware(DirectoryProbeMiddleware, paid_paths=PAID_PATHS)
-
-
-def _bad(detail: str):
-    return JSONResponse({"error": "bad_request", "detail": detail},
-                        status_code=400)
-
-
-async def _read_json(request: Request):
-    try:
-        data = await request.json()
-    except Exception:
-        return None, _bad("JSON body required")
-    if not isinstance(data, dict):
-        return None, _bad("JSON object required")
-    return data, None
-
-
-async def _read_text(request: Request, max_chars: int):
-    data, error = await _read_json(request)
-    if error:
-        return None, error
-    text = data.get("text")
-    if not isinstance(text, str) or not text.strip():
-        return None, _bad("text is required")
-    if len(text) > max_chars:
-        return None, _bad(f"text exceeds {max_chars} characters")
-    return (text, data.get("reference_date")), None
 
 
 def _run_tool(key: str, data: dict):
@@ -197,6 +147,110 @@ def _run_tool(key: str, data: dict):
         return evm_calldata_check(data)
     raise ValueError(f"unknown service: {key}")
 
+_middleware_cls, _routes, _server = _payment_middleware()
+app.add_middleware(_middleware_cls, routes=_routes, server=_server)
+# Signed paid POSTs are validated (and computed) before the payment
+# middleware, so a 400 can never be charged; see prevalidate.py.
+app.add_middleware(
+    PrevalidateMiddleware,
+    routes_by_path={r.path: r.key for r in ROUTES},
+    run_tool=_run_tool, max_body_bytes=cfg.max_body_bytes)
+
+
+# Guard added after payment => runs before it: size/rate limits first.
+@app.middleware("http")
+async def guard(request: Request, call_next):
+    if request.method == "POST" and not request.scope.get("koreadoccheck_probe"):
+        try:
+            length = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            return JSONResponse(
+                {"error": "bad_request",
+                 "detail": "invalid Content-Length; not charged"},
+                status_code=400)
+        if length > cfg.max_body_bytes:
+            return JSONResponse(
+                {"error": "body_too_large",
+                 "detail": f"body exceeds {cfg.max_body_bytes} bytes; "
+                           "not charged"},
+                status_code=413)
+        ip = request.client.host if request.client else "unknown"
+        now = time.time()
+        bucket = _hits[ip]
+        while bucket and bucket[0] < now - 60:
+            bucket.popleft()
+        if len(bucket) >= cfg.rate_limit_per_minute:
+            return JSONResponse(
+                {"error": "rate_limited",
+                 "detail": "too many requests; retry after 60 seconds; "
+                           "not charged"},
+                status_code=429, headers={"Retry-After": "60"})
+        bucket.append(now)
+        if len(_hits) > 10000:  # bound memory under IP churn
+            for stale in [k for k, v in _hits.items()
+                          if not v or v[-1] < now - 60]:
+                del _hits[stale]
+    return await call_next(request)
+
+
+# Outermost: directory GET/HEAD probes get the same 402 quote as an unpaid
+# POST, and every 402 body mirrors the PAYMENT-REQUIRED payload (accepts).
+app.add_middleware(DirectoryProbeMiddleware, paid_paths=PAID_PATHS)
+
+
+@app.exception_handler(404)
+async def _not_found(request: Request, exc):
+    return JSONResponse({"error": "not_found",
+                         "detail": f"no route for {request.method} "
+                                   f"{request.url.path}"},
+                        status_code=404)
+
+
+@app.exception_handler(405)
+async def _method_not_allowed(request: Request, exc):
+    return JSONResponse({"error": "method_not_allowed",
+                         "detail": f"{request.method} not allowed on "
+                                   f"{request.url.path}; not charged"},
+                        status_code=405)
+
+
+@app.exception_handler(500)
+async def _internal_error(request: Request, exc):
+    _log_usage({"event": "internal_error", "path": request.url.path,
+                "error_type": type(exc).__name__})
+    return JSONResponse({"error": "internal_error",
+                         "detail": "unexpected server error"},
+                        status_code=500)
+
+
+def _bad(detail: str):
+    return JSONResponse({"error": "bad_request", "detail": detail},
+                        status_code=400)
+
+
+async def _read_json(request: Request):
+    try:
+        data = await request.json()
+    except Exception:
+        return None, _bad("JSON body required")
+    if not isinstance(data, dict):
+        return None, _bad("JSON object required")
+    return data, None
+
+
+async def _read_text(request: Request, max_chars: int):
+    data, error = await _read_json(request)
+    if error:
+        return None, error
+    text = data.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None, _bad("text is required")
+    if len(text) > max_chars:
+        return None, _bad(f"text exceeds {max_chars} characters")
+    return (text, data.get("reference_date")), None
+
+
+
 
 @app.get("/")
 @app.get("/health")
@@ -204,12 +258,14 @@ async def health():
     return {"service": "KoreaDocCheck", "status": "ok", "network": cfg.network,
             "facilitator": cfg.facilitator_provider,
             "price_usd_per_call": cfg.price_usd,
-            "paid_endpoints": {r.path: cfg.prices[r.key] for r in ROUTES}}
+            "paid_endpoints": {r.path: cfg.prices[r.key] for r in ROUTES},
+            "free_tier": free_tier_info()}
 
 
 @app.get("/v1/pricing")
 async def pricing():
     return {
+        "free_tier": free_tier_info(),
         "sample": {"path": "/v1/sample", "price_usd": "0",
                    "limits": "summary/counts only; pass service=<key>"},
         "feedback": {"path": "/v1/feedback", "price_usd": "0"},
@@ -413,14 +469,20 @@ async def sample(request: Request):
 
 def _paid_handler(key: str):
     async def handler(request: Request):
-        # Reached only after the x402 middleware settled payment.
-        data, error = await _read_json(request)
-        if error:
-            return error
-        try:
-            result = _run_tool(key, data)
-        except ValueError as exc:
-            return _bad(str(exc))
+        # Reached only after payment; input was already validated and
+        # computed pre-payment by PrevalidateMiddleware (a 400 there is
+        # never charged). Fall back to running the tool if absent.
+        if "koreadoccheck_result" in request.scope:
+            result = request.scope["koreadoccheck_result"]
+            data = request.scope.get("koreadoccheck_data") or {}
+        else:
+            data, error = await _read_json(request)
+            if error:
+                return error
+            try:
+                result = _run_tool(key, data)
+            except ValueError as exc:
+                return _bad(str(exc))
         text = data.get("text") if isinstance(data.get("text"), str) else ""
         store.record_usage(key, paid=True)
         _log_usage({"endpoint": key, "chars": len(text),
@@ -434,6 +496,64 @@ def _paid_handler(key: str):
 
 for _route in ROUTES:
     app.post(_route.path)(_paid_handler(_route.key))
+
+
+@app.post("/v1/free")
+async def free_tier(request: Request):
+    """Launch free tier: full result, capped input, daily per-IP cap.
+
+    Same JSON body as the paid endpoint plus {"service": "<key>"}.
+    No signup, API key, or wallet. Over-cap / over-limit responses
+    name the paid endpoint, which is the conversion path.
+    """
+    data, error = await _read_json(request)
+    if error:
+        return error
+    service = data.get("service")
+    if service not in ROUTES_BY_KEY:
+        return _bad(f"unknown service: {service!r}; "
+                    f"supported: {sorted(ROUTES_BY_KEY)}")
+    route = ROUTES_BY_KEY[service]
+    upgrade = {"path": route.path, "price_usd": cfg.prices[service],
+               "payment": f"x402 exact, USDC on {cfg.network}",
+               "note": "Paid endpoint accepts larger inputs and has "
+                       "no daily cap; input errors return 400 before "
+                       "settlement."}
+    if not promo_active():
+        return JSONResponse(
+            {"error": "free_tier_ended",
+             "detail": f"launch free tier ended {promo_until()}",
+             "upgrade": upgrade}, status_code=410)
+    try:
+        prepared = prepare_free_input(service, data)
+    except FreeTierError as exc:
+        return JSONResponse({"error": exc.code, "detail": exc.detail,
+                             "upgrade": upgrade}, status_code=exc.status)
+    ip = request.client.host if request.client else "unknown"
+    try:
+        remaining = free_limiter.check(ip)
+    except FreeTierError as exc:
+        return JSONResponse(
+            {"error": exc.code, "detail": exc.detail,
+             "upgrade": upgrade}, status_code=exc.status,
+            headers={"Retry-After": str(free_limiter.retry_after_seconds())})
+    try:
+        result = _run_tool(service, prepared)
+    except ValueError as exc:
+        return _bad(str(exc))
+    store.record_usage(f"free:{service}", paid=False)
+    _log_usage({"endpoint": f"free:{service}", "paid": False,
+                "remaining_today": remaining})
+    body = dict(result)
+    body["_free_tier"] = {
+        "tier": "free", "service": service, "until": promo_until(),
+        "calls_remaining_today": remaining,
+        "daily_limit_per_ip": free_limiter.limit,
+        "upgrade": upgrade,
+        "feedback": "POST /v1/feedback (free) - tell us what broke "
+                    "or what is missing.",
+    }
+    return body
 
 
 @app.post("/v1/feedback")
@@ -456,13 +576,24 @@ async def feedback_list(request: Request):
     auth = request.headers.get("authorization", "")
     token = auth[7:] if auth.lower().startswith("bearer ") else ""
     if not hmac.compare_digest(token, cfg.feedback_token):
-        return JSONResponse({"error": "unauthorized"}, status_code=401)
-    return {"feedback": store.recent()}
+        return JSONResponse({"error": "unauthorized",
+                             "detail": "valid Bearer FEEDBACK_TOKEN "
+                                       "required"},
+                            status_code=401)
+    try:
+        limit = int(request.query_params.get("limit", "50"))
+    except ValueError:
+        return _bad("limit must be an integer")
+    return {"feedback": store.recent(limit)}
 
 
 @app.get("/v1/stats")
 async def stats():
-    return store.stats()
+    # Aggregate feedback counts are public without a token; this flag
+    # lets the operator verify FEEDBACK_TOKEN is actually configured on
+    # the host (individual feedback stays token-only).
+    return {**store.stats(),
+            "individual_feedback_readable": bool(cfg.feedback_token)}
 
 
 def _static(name: str, media_type: str):

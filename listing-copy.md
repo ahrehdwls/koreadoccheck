@@ -6,6 +6,15 @@ CDP Facilitator로 첫 결제가 정산될 때 자동 색인되는 방식이다.
 에이전트에게 지시하는 문장이 아니라 엔드포인트를 설명하는 문장으로 유지한다
 (메타데이터 콘텐츠 정책).
 
+## 런칭 무료 티어 (2026-12-22 ~ 2027-01-19)
+Launch free tier: POST /v1/free with {"service": "<key>", ...same
+fields as the paid endpoint} returns the FULL result for any of the 11
+services - no signup, no API key, no wallet. Limits: input up to 4000
+chars, 20 calls/day per IP. Larger inputs and higher volume use the
+paid x402 endpoints ($0.001-$0.01/call, Base mainnet USDC); input
+errors return 400 before settlement. Try the verdict bundles free:
+rag-preflight, payload-preflight, evm-calldata-check, x402-quote-check.
+
 ## 서비스 이름
 KoreaDocCheck
 

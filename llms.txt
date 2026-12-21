@@ -74,6 +74,17 @@ JSON body; retry with a PAYMENT-SIGNATURE header to pay):
 
 Free endpoints:
 
+- POST /v1/free — LAUNCH FREE TIER until 2027-01-19. Full result for
+  any paid service, no signup, no API key, no wallet. Body:
+  {"service": "rag-preflight"|"payload-preflight"|"evm-calldata-check"|
+  "x402-quote-check"|"html-to-markdown"|"json-fix"|"csv-check"|"check"|
+  "extract"|"korean-text"|"business-days", ...same fields as the paid
+  endpoint}. Limits: input up to 4000 chars, 20 calls/day per IP.
+  Response adds _free_tier with calls remaining and the paid upgrade
+  path. Over-limit inputs return 413 naming the paid endpoint.
+  Example: curl -s https://koreadoccheck.onrender.com/v1/free
+  -H 'Content-Type: application/json'
+  -d '{"service":"json-fix","text":"{name: '\''kim'\'', ok: True}"}'
 - POST /v1/sample — free sample for any paid service. Pass
   {"service": "check"|"extract"|"korean-text"|"business-days"|"html-to-markdown"|"json-fix"|"csv-check"|"x402-quote-check"|"rag-preflight"|"payload-preflight"|"evm-calldata-check", ...};
   returns summary/counts only (small inputs; see OpenAPI).

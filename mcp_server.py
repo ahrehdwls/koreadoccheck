@@ -10,6 +10,7 @@ import json
 import sys
 
 from core import check_document
+from freetier import free_tier_info
 from generic import csv_check, html_to_markdown, json_fix
 from preflight import evm_calldata_check, payload_preflight, rag_preflight
 from tools import business_days, extract_fields, korean_text
@@ -153,7 +154,19 @@ TOOLS = [{
     },
 ]
 
+TOOLS.append({
+    "name": "free_tier_info",
+    "description": ("Launch free tier of the hosted KoreaDocCheck API: "
+                    "POST /v1/free returns the full result for any of "
+                    "the 11 services with no signup, API key, or "
+                    "wallet (input up to 4000 chars, 20 calls/day per "
+                    "IP, until 2027-01-19). Larger inputs use the paid "
+                    "x402 endpoints."),
+    "inputSchema": {"type": "object", "properties": {}},
+})
+
 _HANDLERS = {
+    "free_tier_info": lambda a: free_tier_info(),
     "check_korean_document": lambda a: check_document(
         a.get("text", ""), a.get("reference_date")),
     "extract_korean_fields": lambda a: extract_fields(a.get("text", "")),

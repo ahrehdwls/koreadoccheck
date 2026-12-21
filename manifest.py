@@ -21,10 +21,13 @@ USDC_ASSET = {
 def build_manifest(base_url: str, network: str, pay_to: str,
                    prices: dict) -> dict:
     base = base_url.rstrip("/")
+    if network not in USDC_ASSET:
+        raise ValueError(f"no canonical USDC asset known for {network!r}")
     asset = USDC_ASSET[network]
     resources = []
     for route in ROUTES:
-        amount = str(int(Decimal(prices[route.key]) * 1_000_000))
+        amount = str(int((Decimal(prices[route.key]) * 1_000_000)
+                             .to_integral_value()))
         resources.append({
             "resource": f"{base}{route.path}",
             "method": "POST",

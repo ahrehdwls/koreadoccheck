@@ -13,7 +13,11 @@ WEIGHTS = [1, 3, 7, 1, 3, 7, 1, 3, 5]
 BIZ_RE = re.compile(r"(?<!\d)(\d{3})[- ](\d{2})[- ](\d{5})(?!\d)")
 BIZ_LABEL_RE = re.compile(r"사업자(?:등록)?번호\D{0,12}(\d{10})(?!\d)")
 PHONE_RE = re.compile(r"(?<!\d)(01[016789]|02|0[3-6][1-5])[- ]?(\d{3,4})[- ]?(\d{4})(?!\d)")
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+EMAIL_RE = re.compile(
+    r"(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}"
+    r"@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
+    r"\.[A-Za-z]{2,24}(?![A-Za-z0-9])")
 RRN_LIKE_RE = re.compile(r"(?<!\d)\d{6}[- ]?[1-8]\d{6}(?!\d)")
 DATE_RES = [
     re.compile(r"(?<!\d)(20\d{2})[-./](\d{1,2})[-./](\d{1,2})(?!\d)"),
@@ -57,9 +61,12 @@ def validate_business_number(raw: str) -> dict:
 
 def _amount_after_label(text: str, labels: list[str]):
     for label in labels:
-        m = re.search(re.escape(label) + r"\D{0,16}?([0-9][0-9,]*)\s*(?:원|KRW)?", text)
+        m = re.search(re.escape(label) +
+                      r"\D{0,16}?([0-9][0-9,]{0,24})\s*(?:원|KRW)?", text)
         if m:
-            return int(m.group(1).replace(",", "")), label
+            digits = m.group(1).replace(",", "")
+            if len(digits) <= 18:  # ignore absurd digit runs, never crash
+                return int(digits), label
     return None, None
 
 
@@ -164,7 +171,14 @@ def check_document(text: str, reference_date: str | None = None,
     if not isinstance(text, str) or not text.strip():
         raise ValueError("text must be a non-empty string")
     normalized = normalize_text(text)
-    reference = date.fromisoformat(reference_date) if reference_date else None
+    if reference_date is not None and not isinstance(reference_date, str):
+        raise ValueError("reference_date must be an ISO date string")
+    try:
+        reference = date.fromisoformat(reference_date) \
+            if reference_date else None
+    except ValueError:
+        raise ValueError(
+            "reference_date must be an ISO date string (YYYY-MM-DD)") from None
 
     biz_inputs = ["-".join(m.groups()) for m in BIZ_RE.finditer(normalized)]
     biz_inputs += [m.group(1) for m in BIZ_LABEL_RE.finditer(normalized)]

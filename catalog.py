@@ -8,6 +8,7 @@ configuration keeps working.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 from config import (DESCRIPTION as CHECK_DESCRIPTION, EXAMPLE_INPUT,
                     INPUT_SCHEMA, OUTPUT_EXAMPLE, OUTPUT_SCHEMA, TAGS as CHECK_TAGS)
@@ -377,10 +378,8 @@ ROUTES: list[PaidRoute] = [
             "service=evm-calldata-check."),
         tags=["evm", "calldata", "approval", "payment-safety", "agents"],
         example_input={
-            "calldata": ("0x095ea7b3000000000000000000000000"
-                         "1111111111111111111111111111111111111111"
-                         "0000000000000000000000000000000000000000"
-                         "00000000000000000f4240"),
+            "calldata": ("0x095ea7b300000000000000000000000011111111"
+                         "1111111111111111111111111111111100000000000000000000000000000000000000000000000000000000000f4240"),
             "to": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
             "decimals": 6,
             "intent": {"recipient":
@@ -424,11 +423,16 @@ def route_prices(env: dict) -> dict[str, str]:
             price = (env.get("PRICE_USD") or "").strip()
         price = price or route.default_price_usd
         try:
-            if float(price) <= 0:
-                raise ValueError
-        except ValueError:
+            amount = Decimal(price)
+        except InvalidOperation:
+            amount = None
+        # USDC has 6 decimals: a price that is non-finite, non-positive,
+        # or finer than one atomic unit cannot be quoted or settled
+        # exactly (float() would have accepted nan/inf here).
+        if amount is None or not amount.is_finite() or amount <= 0 \
+                or amount > 1000 or -amount.as_tuple().exponent > 6:
             raise ValueError(
-                f"{route.price_env} must be a positive number, got {price!r}"
-            ) from None
+                f"{route.price_env} must be a positive USD amount with "
+                f"at most 6 decimal places, got {price!r}")
         prices[route.key] = price
     return prices

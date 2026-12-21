@@ -33,7 +33,9 @@ AI 에이전트가 웹 콘텐츠·LLM 출력·표 데이터와 한국 사업문�
   (sign/caution/do_not_sign): approve/transfer/permit/Permit2/multicall
   디코드, 무제한 승인·의도 불일치 플래그. 정적 디코드만, RPC 없음
 
-무료: `POST /v1/sample`(service 키로 각 도구 샘플), `POST /v1/feedback`
+무료: `POST /v1/free`(런칭 무료 티어, 2027-01-19까지 — 전 서비스 전체
+결과, 입력 4,000자·IP당 일 20회 상한, 가입·키·지갑 불필요),
+`POST /v1/sample`(service 키로 각 도구 샘플), `POST /v1/feedback`
 (에이전트 피드백), `GET /v1/stats`(집계), `GET /v1/pricing`
 
 ## 구성
@@ -48,6 +50,7 @@ AI 에이전트가 웹 콘텐츠·LLM 출력·표 데이터와 한국 사업문�
 | `manifest.py` | `/.well-known/x402` 발견 매니페스트 (카탈로그에서 생성) |
 | `catalog.py` | 유료 라우트 레지스트리: 엔드포인트별 가격·설명·스키마 단일 원본 |
 | `feedback.py` | 에이전트 피드백 수집·사용량 집계 |
+| `freetier.py` | 런칭 무료 티어 상한·일일 제한·프로모션 기간 |
 | `app.py` | **프로덕션 앱**: FastAPI + 공식 x402 SDK 미들웨어, facilitator 검증·정산 |
 | `config.py` | 설정과 결제 안전장치 (플레이스홀더 지갑·키 없음·메인넷 무단 전환 시 시작 거부) |
 | `server.py` | 로컬 목업 서버 (의존성 없음, 가짜 결제 게이트) |

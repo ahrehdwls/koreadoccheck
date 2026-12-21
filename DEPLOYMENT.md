@@ -270,3 +270,35 @@ x402 견적 안전성 판정을 선정했다: 패키지 취약점 판정은 외�
   `scripts/validate_endpoint.py`, `tests/test_batch1.py`,
   `tests/test_batch4.py`(신규), `tests/test_manifest.py`(신규),
   `DEPLOYMENT.md`.
+
+## 런칭 무료 티어 (2026-12-22, 배포 대기)
+
+- mok 지시: 벤치마킹 차별화가 고객 유입으로 이어지도록 신규 AI용
+  메리트 마련. 설계: 요약만 주는 샘플로는 파이프라인 적합성을 증명
+  못 하고, 무명 판매자에게 첫 결제는 마찰이 크다. 그래서 기간 한정
+  무료 티어로 전체 결과를 먼저 쓰게 하고, 상한 초과 지점에서 유료로
+  전환시킨다. 유료 가격은 그대로라 디렉터리 listing과 어긋나지 않는다.
+- `POST /v1/free` {service, ...유료와 같은 입력}: 전 11종 전체 결과,
+  가입·API 키·지갑 불필요. 상한: 입력 4,000자(유료 20,000~50,000),
+  korean-text 목록 10개, csv max_rows 50, quote accepts 3개,
+  IP 해시 기준 일 20회. 초과 시 413/429 본문에 유료 엔드포인트와
+  가격을 명시(전환 경로). 응답에 `_free_tier`(남은 횟수·종료일·
+  업그레이드·피드백 안내) 포함.
+- 기간: 2027-01-19까지(FREE_TIER_UNTIL, 한 달 평가 종료점). 이후
+  410 + 유료 안내. FREE_TIER_ENABLED=false로 즉시 종료 가능,
+  FREE_TIER_DAILY_LIMIT로 일일 상한 조정. 카운터는 메모리라 재시작
+  시 초기화(무료 몇 회 추가 허용 수준).
+- 노출: /health·/v1/pricing의 free_tier, llms.txt 무료 섹션 최상단,
+  listing-copy 상단, service-metadata.json, OpenAPI /v1/free,
+  MCP free_tier_info 도구. 카탈로그 설명(500자)은 건드리지 않아
+  디렉터리 재심사 사유를 만들지 않는다.
+- 성공 지표: /v1/stats의 free:<service> 호출 수와 이후 같은 IP/지갑의
+  유료 전환. 종료 조건: 2027-01-19 도달, 또는 남용으로 무료 호스트
+  응답이 악화되면 상한 축소·조기 종료.
+- 테스트: tests/test_freetier.py 추가(상한·제한·기간·문서 반영).
+- 배포 체크리스트: ① 변경 파일 GitHub 업로드(freetier.py·
+  tests/test_freetier.py 신규 포함) ② Render 재배포(환경변수 변경
+  불필요, 기본값으로 동작) ③ validate_endpoint.py 라이브 검증
+  (/v1/free 200 + _free_tier 확인 포함) ④ 디렉터리 설명 갱신은
+  listing-copy 상단 문구로 가능한 채널만, 재심사 유발 채널은 제외
+  ⑤ /v1/stats에서 free:* 분리 확인.

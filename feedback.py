@@ -14,15 +14,28 @@ import json
 import time
 from collections import Counter, deque
 
+from catalog import ROUTES
+
 CATEGORIES = ("bug", "feature_request", "pricing", "accuracy", "other")
 MAX_MESSAGE_CHARS = 1000
 MAX_KEPT = 100
+
+_KNOWN_ENDPOINTS = {r.key for r in ROUTES} | {
+    "sample", "feedback", "pricing", "stats", "health"}
+
+
+def _endpoint_bucket(endpoint) -> str:
+    if not isinstance(endpoint, str) or not endpoint.strip():
+        return "unspecified"
+    key = endpoint.strip().lower().removeprefix("/v1/").strip("/")
+    return key if key in _KNOWN_ENDPOINTS else "other"
 
 
 class FeedbackStore:
     def __init__(self, max_kept: int = MAX_KEPT):
         self._items: deque = deque(maxlen=max_kept)
         self._by_category: Counter = Counter()
+        self._by_endpoint: Counter = Counter()
         self._usage: Counter = Counter()  # (endpoint, paid) -> count
         self._feedback_total = 0
 
@@ -60,6 +73,9 @@ class FeedbackStore:
         }
         self._items.append(item)
         self._by_category[category] += 1
+        # Aggregate by endpoint without a token; free-text endpoints are
+        # bucketed so stats cardinality stays bounded.
+        self._by_endpoint[_endpoint_bucket(endpoint)] += 1
         self._feedback_total += 1
         # One JSON line to stdout: survives in host logs for reporting.
         print(json.dumps({"event": "feedback", **item}, ensure_ascii=False),
@@ -78,6 +94,7 @@ class FeedbackStore:
             "usage_since_start": usage,
             "feedback_total": self._feedback_total,
             "feedback_by_category": dict(self._by_category),
+            "feedback_by_endpoint": dict(self._by_endpoint),
             "note": ("Counts reset when the free host restarts; payment "
                      "truth is the receiving wallet's on-chain balance."),
         }

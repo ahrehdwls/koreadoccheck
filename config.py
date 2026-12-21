@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 TESTNET = "eip155:84532"  # Base Sepolia
 MAINNET = "eip155:8453"   # Base
@@ -74,10 +74,10 @@ class Config:
     allow_mainnet: bool
     pay_to: str
     cdp_api_key_id: str
-    cdp_api_key_secret: str
+    cdp_api_key_secret: str = field(repr=False)
     price_usd: str  # legacy alias of prices["check"]
     prices: dict  # route key -> USD price string (see catalog.py)
-    feedback_token: str
+    feedback_token: str = field(repr=False)
     rate_limit_per_minute: int
     max_body_bytes: int
     max_text_chars: int
@@ -125,11 +125,27 @@ def load_config(env: dict | None = None) -> Config:
         raise ConfigError("CDP_API_KEY_ID and CDP_API_KEY_SECRET are required "
                           "for FACILITATOR_PROVIDER=cdp; refusing to accept "
                           "payments without facilitator credentials")
-    try:
-        if float(price) <= 0:
-            raise ValueError
-    except ValueError:
-        raise ConfigError(f"PRICE_USD must be a positive number, got {price!r}") from None
+    def bounded_int(name, default, low, high):
+        raw = get(name, str(default))
+        try:
+            value = int(raw)
+        except ValueError:
+            raise ConfigError(f"{name} must be an integer, got {raw!r}") \
+                from None
+        if not low <= value <= high:
+            raise ConfigError(
+                f"{name} must be between {low} and {high}, got {value}")
+        return value
+
+    # Default body cap must fit the largest catalog input (evm calldata
+    # 100002 chars, 50k-char text/html with JSON escaping) or those paid
+    # routes could never receive their advertised maximum input.
+    rate_limit = bounded_int("RATE_LIMIT_PER_MINUTE", 30, 1, 10000)
+    max_body = bounded_int("MAX_BODY_BYTES", 262144, 1024, 1048576)
+    max_text = bounded_int("MAX_TEXT_CHARS", 20000, 100, 200000)
+    public_base = get("PUBLIC_BASE_URL").rstrip("/")
+    if public_base and not public_base.startswith(("https://", "http://")):
+        raise ConfigError("PUBLIC_BASE_URL must be an http(s) URL")
 
     return Config(
         facilitator_provider=provider,
@@ -141,8 +157,8 @@ def load_config(env: dict | None = None) -> Config:
         price_usd=price,
         prices=prices,
         feedback_token=get("FEEDBACK_TOKEN"),
-        rate_limit_per_minute=int(get("RATE_LIMIT_PER_MINUTE", "30")),
-        max_body_bytes=int(get("MAX_BODY_BYTES", "65536")),
-        max_text_chars=int(get("MAX_TEXT_CHARS", "20000")),
-        public_base_url=get("PUBLIC_BASE_URL").rstrip("/"),
+        rate_limit_per_minute=rate_limit,
+        max_body_bytes=max_body,
+        max_text_chars=max_text,
+        public_base_url=public_base,
     )

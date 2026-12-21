@@ -23,6 +23,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
+RULES_VERSION = "2026-12-22.2"
 MAX_QUOTE_CHARS = 50_000
 MAX_OPTIONS = 20
 
@@ -100,6 +101,8 @@ def _decimal(value, field):
         amount = Decimal(str(value))
     except InvalidOperation:
         raise ValueError(f"{field} must be a number") from None
+    if not amount.is_finite():
+        raise ValueError(f"{field} must be a finite number")
     if amount < 0:
         raise ValueError(f"{field} must not be negative")
     return amount
@@ -113,7 +116,7 @@ def _extract_quote(data: dict) -> dict:
             raise ValueError("payment_required_b64 must be a base64 string")
         try:
             padded = raw.strip() + "=" * (-len(raw.strip()) % 4)
-            quote = json.loads(base64.b64decode(padded, validate=False))
+            quote = json.loads(base64.b64decode(padded, validate=True))
         except Exception:
             raise ValueError(
                 "payment_required_b64 is not base64-encoded JSON") from None
@@ -287,7 +290,8 @@ def _check_option(index, option, expectations, signals):
         raw_amount = None
     if isinstance(raw_amount, int):
         amount_atomic = raw_amount
-    elif isinstance(raw_amount, str) and raw_amount.strip().isdigit():
+    elif isinstance(raw_amount, str) and raw_amount.strip().isdigit() \
+            and len(raw_amount.strip()) <= 30:
         amount_atomic = int(raw_amount.strip())
     if amount_atomic is None or amount_atomic <= 0:
         _signal(signals, "amount_invalid", "critical",
@@ -508,5 +512,6 @@ def x402_quote_check(data: dict) -> dict:
                           if s["severity"] == severity)
             for severity in ("critical", "warning", "info")
         },
+        "rules_version": RULES_VERSION,
         "disclaimer": DISCLAIMER,
     }

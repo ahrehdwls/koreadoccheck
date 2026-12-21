@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import re
 from datetime import date
 from html.parser import HTMLParser
@@ -75,12 +76,22 @@ class _MarkdownParser(HTMLParser):
         else:
             self._out.append(text)
 
+    def _tail(self, n: int = 2) -> str:
+        # Last n chars of _out without joining the whole buffer (joining on
+        # every tag made conversion quadratic in the number of elements).
+        tail = ""
+        for chunk in reversed(self._out):
+            tail = chunk + tail
+            if len(tail) >= n:
+                break
+        return tail[-n:]
+
     def _blank_line(self) -> None:
         if self._cell is not None:
             return
-        text = "".join(self._out)
-        if text and not text.endswith("\n\n"):
-            self._out.append("\n" if text.endswith("\n") else "\n\n")
+        tail = self._tail()
+        if tail and not tail.endswith("\n\n"):
+            self._out.append("\n" if tail.endswith("\n") else "\n\n")
 
     def _abs(self, url: str) -> str:
         url = (url or "").strip()
@@ -140,8 +151,8 @@ class _MarkdownParser(HTMLParser):
                 marker = f"{self._list_stack[-1][1]}. "
             else:
                 marker = "- "
-            text = "".join(self._out)
-            if text and not text.endswith("\n"):
+            tail = self._tail(1)
+            if tail and tail != "\n":
                 self._out.append("\n")
             self._emit(indent + marker)
         elif tag == "a":
@@ -153,7 +164,8 @@ class _MarkdownParser(HTMLParser):
             src = self._abs(attrs.get("src") or "")
             alt = (attrs.get("alt") or "").strip()
             if src and not src.startswith("data:"):
-                self.images.append({"src": src, "alt": alt})
+                if len(self.images) < 500:
+                    self.images.append({"src": src, "alt": alt})
                 self._emit(f"![{alt}]({src})")
             elif alt:
                 self._emit(alt)
@@ -186,7 +198,7 @@ class _MarkdownParser(HTMLParser):
             return
         if tag in _HEADINGS:
             text = " ".join("".join(self._heading_parts).split())
-            if text:
+            if text and len(self.headings) < 500:
                 self.headings.append({"level": _HEADINGS[tag], "text": text})
             self._heading = None
             self._blank_line()
@@ -246,7 +258,7 @@ class _MarkdownParser(HTMLParser):
         text = re.sub(r"\s+", " ", data)
         if text.strip():
             self._emit(text)
-        elif text and self._out and not "".join(self._out).endswith((" ", "\n")):
+        elif text and self._out and self._tail(1) not in (" ", "\n"):
             self._emit(" ")
 
     def markdown(self) -> str:
@@ -270,7 +282,7 @@ def html_to_markdown(data: dict) -> dict:
         raise ValueError(f"html exceeds {MAX_HTML_CHARS} characters")
     base_url = data.get("base_url") or ""
     if base_url:
-        if not isinstance(base_url, str) or \
+        if not isinstance(base_url, str) or len(base_url) > 2048 or \
                 urlparse(base_url).scheme not in ("http", "https"):
             raise ValueError("base_url must be an http(s) URL")
     max_chars = data.get("max_chars", 20_000)
@@ -505,12 +517,37 @@ def _repair_json_text(text: str) -> tuple[str, list[str]]:
     return candidate, repairs
 
 
+def _pattern_is_risky(pattern: str) -> bool:
+    """Heuristic ReDoS guard for caller-supplied schema patterns.
+
+    Python re has no timeout, so patterns with nested quantifiers
+    ((a+)+, (a*)*, (a|aa)+) or backreferences are refused instead of
+    evaluated; ordinary anchored patterns still work.
+    """
+    if len(pattern) > 200 or "\\1" in pattern or "(?P=" in pattern:
+        return True
+    # A quantified group whose body itself contains a quantifier or an
+    # alternation is the classic catastrophic-backtracking shape.
+    return bool(re.search(r"\([^()]*[+*][^()]*\)\s*[+*{]", pattern)
+                or re.search(r"\([^()]*\|[^()]*\)\s*[+*]", pattern))
+
+
 def _schema_errors(value, schema, path="$", errors=None, depth=0):
-    """Validate against a bounded JSON-Schema subset; return error list."""
+    """Validate against a bounded JSON-Schema subset; return error list.
+
+    The schema itself is caller-supplied, so every schema field is
+    type-checked before use: a malformed schema yields schema errors,
+    never an exception (which would surface as a paid 500).
+    """
     if errors is None:
         errors = []
     if depth > 20 or len(errors) >= 50 or not isinstance(schema, dict):
         return errors
+
+    def bad(field):
+        errors.append({"path": path,
+                       "error": f"invalid schema: {field} has wrong type"})
+
     expected = schema.get("type")
     type_ok = {
         "object": isinstance(value, dict),
@@ -522,57 +559,130 @@ def _schema_errors(value, schema, path="$", errors=None, depth=0):
         "boolean": isinstance(value, bool),
         "null": value is None,
     }
+    if expected is not None and expected not in type_ok:
+        bad("type")
+        return errors
     if expected in type_ok and not type_ok[expected]:
         errors.append({"path": path, "error": f"expected {expected}",
                        "actual": type(value).__name__})
         return errors
-    if "enum" in schema and value not in schema["enum"]:
-        errors.append({"path": path, "error": "not in enum",
-                       "allowed": schema["enum"][:20]})
+    if "enum" in schema:
+        if not isinstance(schema["enum"], list):
+            bad("enum")
+        elif value not in schema["enum"]:
+            errors.append({"path": path, "error": "not in enum",
+                           "allowed": schema["enum"][:20]})
     if isinstance(value, dict):
-        for key in schema.get("required", [])[:100]:
+        required = schema.get("required", [])
+        if not isinstance(required, list) or not all(
+                isinstance(k, str) for k in required):
+            bad("required")
+            required = []
+        for key in required[:100]:
             if key not in value:
                 errors.append({"path": f"{path}.{key}",
                                "error": "required property missing"})
         props = schema.get("properties", {})
-        if isinstance(props, dict):
-            for key, subschema in list(props.items())[:100]:
-                if key in value:
-                    _schema_errors(value[key], subschema,
-                                   f"{path}.{key}", errors, depth + 1)
-            if schema.get("additionalProperties") is False:
-                for key in value:
-                    if key not in props:
-                        errors.append({"path": f"{path}.{key}",
-                                       "error": "additional property"})
+        if not isinstance(props, dict):
+            bad("properties")
+            props = {}
+        for key, subschema in list(props.items())[:100]:
+            if key in value:
+                _schema_errors(value[key], subschema,
+                               f"{path}.{key}", errors, depth + 1)
+        if schema.get("additionalProperties") is False:
+            for key in value:
+                if key not in props:
+                    errors.append({"path": f"{path}.{key}",
+                                   "error": "additional property"})
     if isinstance(value, list):
-        if "minItems" in schema and len(value) < schema["minItems"]:
-            errors.append({"path": path, "error": "too few items"})
-        if "maxItems" in schema and len(value) > schema["maxItems"]:
-            errors.append({"path": path, "error": "too many items"})
+        for field, cmp_msg in (("minItems", "too few items"),
+                               ("maxItems", "too many items")):
+            bound = schema.get(field)
+            if bound is None:
+                continue
+            if not isinstance(bound, int) or isinstance(bound, bool):
+                bad(field)
+            elif (field == "minItems" and len(value) < bound) or \
+                    (field == "maxItems" and len(value) > bound):
+                errors.append({"path": path, "error": cmp_msg})
         if isinstance(schema.get("items"), dict):
             for i, item in enumerate(value[:200]):
                 _schema_errors(item, schema["items"],
                                f"{path}[{i}]", errors, depth + 1)
     if isinstance(value, str):
-        if "minLength" in schema and len(value) < schema["minLength"]:
-            errors.append({"path": path, "error": "string too short"})
-        if "maxLength" in schema and len(value) > schema["maxLength"]:
-            errors.append({"path": path, "error": "string too long"})
+        for field, cmp_msg in (("minLength", "string too short"),
+                               ("maxLength", "string too long")):
+            bound = schema.get(field)
+            if bound is None:
+                continue
+            if not isinstance(bound, int) or isinstance(bound, bool):
+                bad(field)
+            elif (field == "minLength" and len(value) < bound) or \
+                    (field == "maxLength" and len(value) > bound):
+                errors.append({"path": path, "error": cmp_msg})
         pattern = schema.get("pattern")
-        if isinstance(pattern, str) and len(pattern) <= 200:
-            try:
-                if not re.search(pattern, value):
-                    errors.append({"path": path,
-                                   "error": "pattern mismatch"})
-            except re.error:
-                errors.append({"path": path, "error": "invalid pattern"})
+        if pattern is not None:
+            if not isinstance(pattern, str):
+                bad("pattern")
+            elif _pattern_is_risky(pattern):
+                errors.append({"path": path,
+                               "error": "pattern too complex to evaluate "
+                                        "safely (nested quantifier or "
+                                        "backreference)"})
+            else:
+                try:
+                    if not re.search(pattern, value[:10000]):
+                        errors.append({"path": path,
+                                       "error": "pattern mismatch"})
+                except re.error:
+                    errors.append({"path": path, "error": "invalid pattern"})
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        if "minimum" in schema and value < schema["minimum"]:
-            errors.append({"path": path, "error": "below minimum"})
-        if "maximum" in schema and value > schema["maximum"]:
-            errors.append({"path": path, "error": "above maximum"})
+        for field, cmp_msg in (("minimum", "below minimum"),
+                               ("maximum", "above maximum")):
+            bound = schema.get(field)
+            if bound is None:
+                continue
+            if not isinstance(bound, (int, float)) \
+                    or isinstance(bound, bool) or not math.isfinite(bound):
+                bad(field)
+            elif (field == "minimum" and value < bound) or \
+                    (field == "maximum" and value > bound):
+                errors.append({"path": path, "error": cmp_msg})
     return errors
+
+
+def _max_depth(text: str) -> int:
+    depth = peak = 0
+    in_str = esc = False
+    for ch in text:
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+        elif ch == '"':
+            in_str = True
+        elif ch in "{[":
+            depth += 1
+            peak = max(peak, depth)
+        elif ch in "}]":
+            depth = max(0, depth - 1)
+    return peak
+
+
+def _all_finite(value, depth=0) -> bool:
+    if depth > 120:
+        return False
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(_all_finite(v, depth + 1) for v in value.values())
+    if isinstance(value, list):
+        return all(_all_finite(v, depth + 1) for v in value)
+    return True
 
 
 def json_fix(data: dict) -> dict:
@@ -589,16 +699,34 @@ def json_fix(data: dict) -> dict:
         raise ValueError("schema must be an object")
 
     repaired_text, repairs = _repair_json_text(text)
+    # Bound nesting before the recursive parser sees it: 50k of "[[[[..."
+    # would otherwise raise RecursionError (a paid 500, not a verdict).
+    if _max_depth(repaired_text) > 100:
+        return {"ok": False, "repairs_applied": repairs,
+                "error": {"message": "JSON nesting exceeds 100 levels",
+                          "position": None, "line": None, "column": None},
+                "disclaimer": "Repair is conservative and deterministic; "
+                              "unrecoverable input is reported, not invented."}
     try:
         value = json.loads(repaired_text)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
+        msg = getattr(exc, "msg", "JSON nesting too deep")
         return {"ok": False, "repairs_applied": repairs,
-                "error": {"message": exc.msg, "position": exc.pos,
-                          "line": exc.lineno, "column": exc.colno},
+                "error": {"message": msg,
+                          "position": getattr(exc, "pos", None),
+                          "line": getattr(exc, "lineno", None),
+                          "column": getattr(exc, "colno", None)},
+                "disclaimer": "Repair is conservative and deterministic; "
+                              "unrecoverable input is reported, not invented."}
+    if not _all_finite(value):
+        return {"ok": False, "repairs_applied": repairs,
+                "error": {"message": "non-finite number (Infinity/NaN) is "
+                                     "not valid JSON",
+                          "position": None, "line": None, "column": None},
                 "disclaimer": "Repair is conservative and deterministic; "
                               "unrecoverable input is reported, not invented."}
     canonical = json.dumps(value, ensure_ascii=False, sort_keys=True,
-                           separators=(",", ":"))
+                           separators=(",", ":"), allow_nan=False)
     result = {"ok": True, "repaired": bool(repairs),
               "repairs_applied": repairs, "value": value,
               "canonical_json": canonical,
@@ -623,17 +751,13 @@ def _infer_cell(raw: str):
     low = text.lower()
     if low in ("true", "false"):
         return low == "true", "boolean"
-    if re.fullmatch(r"[+-]?\d+", text):
-        try:
-            return int(text), "integer"
-        except ValueError:
-            pass
+    if re.fullmatch(r"[+-]?\d+", text) and len(text.lstrip("+-")) <= 30:
+        return int(text), "integer"
     if re.fullmatch(r"[+-]?(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?", text) \
             and any(c in text for c in ".eE"):
-        try:
-            return float(text), "number"
-        except ValueError:
-            pass
+        number = float(text)
+        if math.isfinite(number):
+            return number, "number"
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
         try:
             date.fromisoformat(text)
@@ -761,6 +885,16 @@ def csv_check(data: dict) -> dict:
             "max": max(numeric) if numeric else None,
             "examples": [v for v, _ in cells if v is not None][:3],
         })
+    formula = sum(1 for row in normalized for cell in row
+                  if cell.lstrip()[:1] in ("=", "+", "-", "@", "\t", "\r")
+                  and len(cell.lstrip()) > 1
+                  and not re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)",
+                                       cell.lstrip()))
+    if formula:
+        issues.append({"type": "formula_like_cells", "count": formula,
+                       "note": "Cells starting with = + - @ can execute "
+                               "as spreadsheet formulas on import; "
+                               "neutralize before opening in a sheet."})
     records = [{headers[i]: typed_rows[r][i][0]
                 for i in range(len(headers))}
                for r in range(min(len(normalized), max_rows))]

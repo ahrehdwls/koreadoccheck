@@ -13,8 +13,11 @@ where already confirmed in the table.
 """
 from __future__ import annotations
 
+import bisect
+import math
 import re
 import unicodedata
+from decimal import Decimal, InvalidOperation
 from datetime import date, timedelta
 
 from core import (BIZ_RE, DATE_RES, EMAIL_RE, PHONE_RE, normalize_text,
@@ -41,9 +44,15 @@ def extract_fields(text: str) -> dict:
 
     amounts = []
     for m in AMOUNT_RE.finditer(normalized):
-        value = float(m.group(1).replace(",", "")) * _UNIT_MULTIPLIERS[m.group(2)]
+        digits = m.group(1).replace(",", "")
+        if len(digits.replace(".", "")) > 18:
+            continue  # absurd digit run: skip, never overflow/crash
+        try:
+            value = Decimal(digits) * _UNIT_MULTIPLIERS[m.group(2)]
+        except InvalidOperation:
+            continue
         amounts.append({
-            "raw": m.group(0), "amount_krw": int(round(value)),
+            "raw": m.group(0), "amount_krw": int(value.to_integral_value()),
             "unit": m.group(2), **_span(m),
         })
 
@@ -73,10 +82,16 @@ def extract_fields(text: str) -> dict:
         checked = validate_business_number(raw)
         businesses.append({"raw": raw, "formatted": checked["formatted"],
                            "checksum_valid": checked["checksum_valid"], **_span(m)})
-    biz_spans = {(b["start"], b["end"]) for b in businesses}
+    biz_spans = sorted((b["start"], b["end"]) for b in businesses)
+    biz_starts = [s for s, _ in biz_spans]
+
+    def _inside_biz(pos: int) -> bool:
+        i = bisect.bisect_right(biz_starts, pos) - 1
+        return i >= 0 and biz_spans[i][0] <= pos < biz_spans[i][1]
+
     postals = [{"raw": m.group(1), **_span(m)}
                for m in POSTAL_RE.finditer(normalized)
-               if not any(s <= m.start() < e for s, e in biz_spans)]
+               if not _inside_biz(m.start())]
 
     fields = {"amounts": amounts, "dates": dates, "phones": phones,
               "emails": emails, "business_numbers": businesses,
@@ -124,8 +139,8 @@ def attach_josa(word: str, pair: str) -> dict:
     if pair not in _JOSA_PAIRS:
         raise ValueError(f"unsupported josa pair: {pair!r}; "
                          f"supported: {sorted(_JOSA_PAIRS)}")
-    if not isinstance(word, str) or not word.strip():
-        raise ValueError("word must be a non-empty string")
+    if not isinstance(word, str) or not word.strip() or len(word) > 1000:
+        raise ValueError("word must be a non-empty string (<=1000 chars)")
     word = word.strip()
     jong = _final_jongseong(word)
     with_b, without_b = _JOSA_PAIRS[pair]
@@ -220,7 +235,9 @@ def korean_text(payload: dict) -> dict:
             raise ValueError("numbers must be a list of at most 100 numbers")
         out["numbers"] = [{"value": n, "formatted": f"{n:,}"}
                           if isinstance(n, (int, float))
-                          and not isinstance(n, bool) else
+                          and not isinstance(n, bool)
+                          and (not isinstance(n, float)
+                               or math.isfinite(n)) else
                           (_ for _ in ()).throw(ValueError("numbers must be numeric"))
                           for n in numbers]
     if not out:

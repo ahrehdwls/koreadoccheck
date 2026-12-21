@@ -18,7 +18,7 @@ from decimal import Decimal
 from core import mojibake_check, redact_pii
 from generic import _repair_json_text, html_to_markdown, json_fix
 
-RULES_VERSION = "2026-12-22.1"
+RULES_VERSION = "2026-12-22.2"
 MAX_TEXT_CHARS = 50_000
 
 # --------------------------------------------------------------- keccak-256
@@ -191,7 +191,10 @@ def rag_preflight(data: dict) -> dict:
     if not isinstance(data, dict):
         raise ValueError("JSON object required")
     text, html = data.get("text"), data.get("html")
-    if bool(text) == bool(html):
+    for field, value in (("text", text), ("html", html)):
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"{field} must be a string")
+    if bool(text and text.strip()) == bool(html and html.strip()):
         raise ValueError("provide exactly one of text or html")
     chunk_chars = data.get("chunk_chars", 2000)
     if not isinstance(chunk_chars, int) or isinstance(chunk_chars, bool) \
@@ -200,7 +203,7 @@ def rag_preflight(data: dict) -> dict:
     reasons: list[dict] = []
     headings, links, safety = [], [], {}
     if html:
-        if not isinstance(html, str) or len(html) > MAX_TEXT_CHARS:
+        if len(html) > MAX_TEXT_CHARS:
             raise ValueError(f"html exceeds {MAX_TEXT_CHARS} characters")
         converted = html_to_markdown(
             {"html": html, "base_url": data.get("base_url"),
@@ -214,7 +217,7 @@ def rag_preflight(data: dict) -> dict:
                     "Hidden elements or zero-width characters were stripped; "
                     "review before trusting the source.")
     else:
-        if not isinstance(text, str) or len(text) > MAX_TEXT_CHARS:
+        if len(text) > MAX_TEXT_CHARS:
             raise ValueError(f"text exceeds {MAX_TEXT_CHARS} characters")
         cleaned = re.sub(r"\n{3,}", "\n\n", text.strip())
         source_chars = len(text)
@@ -319,7 +322,7 @@ def _duplicate_keys(text: str) -> list[str] | None:
 
     try:
         json.loads(stripped, object_pairs_hook=hook)
-    except (json.JSONDecodeError, ValueError):
+    except (json.JSONDecodeError, ValueError, RecursionError):
         return None
     return dups
 
@@ -414,34 +417,57 @@ def _addr_word(word: int) -> str:
 def _decode_call(calldata: bytes, depth=0) -> dict:
     if len(calldata) < 4:
         return {"selector": None, "function": "empty_or_short",
-                "args": {}, "inner_calls": []}
+                "args": {}, "inner_calls": [], "malformed": bool(calldata)}
     selector = calldata[:4].hex()
     name, fields = _SELECTORS.get(selector, ("unknown", []))
     words = _words(calldata[4:])
     args: dict = {}
     inner: list[dict] = []
-    if name == "multicall" and depth == 0 and len(words) >= 2:
-        offset = words[0] // 32
-        if offset < len(words):
-            count = words[offset]
-            for i in range(min(count, 20)):
-                ptr = offset + 1 + i
-                if ptr >= len(words):
-                    break
-                start = offset + 1 + words[ptr] // 32
-                if start + 1 > len(words):
-                    break
-                length = words[start]
-                raw = calldata[4 + (start + 1) * 32:
-                               4 + (start + 1) * 32 + length]
-                inner.append(_decode_call(raw, depth + 1))
+    malformed = (len(calldata) - 4) % 32 != 0
+    if name == "multicall":
+        if depth > 0:
+            malformed = True  # nested multicall is not decoded here
+        elif len(words) < 2 or words[0] % 32:
+            malformed = True
+        else:
+            offset = words[0] // 32
+            if offset < 1 or offset >= len(words):
+                malformed = True
+            else:
+                count = words[offset]
+                if count > 20:
+                    malformed = True  # only first 20 inspected
+                for i in range(min(count, 20)):
+                    ptr = offset + 1 + i
+                    if ptr >= len(words) or words[ptr] % 32:
+                        malformed = True
+                        break
+                    start = offset + 1 + words[ptr] // 32
+                    if start >= len(words):
+                        malformed = True
+                        break
+                    length = words[start]
+                    raw = calldata[4 + (start + 1) * 32:
+                                   4 + (start + 1) * 32 + length]
+                    if len(raw) < length:
+                        malformed = True
+                        break
+                    inner.append(_decode_call(raw, depth + 1))
+                if count and not inner:
+                    malformed = True
     else:
+        if name != "unknown" and len(words) < len(fields):
+            malformed = True  # truncated known call must never read "sign"
+        if name != "unknown" and len(words) > len(fields):
+            malformed = True  # trailing words are not part of the ABI call
         for i, field in enumerate(fields):
             if i >= len(words):
                 args[field] = None
                 continue
             if field in ("spender", "to", "from", "operator", "owner",
                          "token"):
+                if words[i] >> 160:
+                    malformed = True  # address word with dirty high bits
                 args[field] = _addr_word(words[i])
             elif field == "approved":
                 args[field] = bool(words[i])
@@ -450,7 +476,7 @@ def _decode_call(calldata: bytes, depth=0) -> dict:
             else:
                 args[field] = str(words[i])
     return {"selector": "0x" + selector, "function": name,
-            "args": args, "inner_calls": inner}
+            "args": args, "inner_calls": inner, "malformed": malformed}
 
 
 def evm_calldata_check(data: dict) -> dict:
@@ -478,11 +504,35 @@ def evm_calldata_check(data: dict) -> dict:
         raise ValueError("decimals must be an integer 0-36")
     value_wei = data.get("value_wei")
     if value_wei is not None:
+        if isinstance(value_wei, bool) or not isinstance(
+                value_wei, (int, str)):
+            raise ValueError("value_wei must be an integer")
         try:
-            value_wei = int(str(value_wei))
+            value_wei = int(str(value_wei), 10)
         except ValueError:
             raise ValueError("value_wei must be an integer") from None
-    now = data.get("reference_time") or int(time.time())
+        if value_wei < 0:
+            raise ValueError("value_wei must not be negative")
+    now = data.get("reference_time")
+    if now is None:
+        now = int(time.time())
+    elif not isinstance(now, int) or isinstance(now, bool) or now < 0:
+        raise ValueError("reference_time must be a unix timestamp integer")
+    # Validate intent up front, even if the calldata has no recipient to
+    # compare against (a malformed intent must not silently pass).
+    if intent.get("recipient") is not None and not _ADDR_RE.match(
+            str(intent["recipient"])):
+        raise ValueError("intent.recipient must be an EVM address")
+    if intent.get("amount") is not None:
+        if isinstance(intent["amount"], bool) or not isinstance(
+                intent["amount"], (int, str)):
+            raise ValueError("intent.amount must be an integer")
+        try:
+            if int(str(intent["amount"]), 10) < 0:
+                raise ValueError("intent.amount must not be negative")
+        except ValueError as exc:
+            raise ValueError(str(exc) if "negative" in str(exc)
+                             else "intent.amount must be an integer") from None
 
     decoded = _decode_call(calldata)
     calls = [decoded] + decoded["inner_calls"]
@@ -492,6 +542,11 @@ def evm_calldata_check(data: dict) -> dict:
                 "No calldata: plain native-token transfer.")
     for call in calls:
         fn, args = call["function"], call["args"]
+        if call.get("malformed"):
+            _reason(reasons, "malformed_calldata", "warning",
+                    f"{fn} calldata is truncated, has trailing words, or "
+                    "could not be fully decoded; do not sign on this "
+                    "verdict alone.")
         if fn == "unknown":
             _reason(reasons, "unknown_selector", "warning",
                     f"Selector {call['selector']} is not in the known "
@@ -520,6 +575,10 @@ def evm_calldata_check(data: dict) -> dict:
                 and int(args["deadline"]) < now:
             _reason(reasons, "permit_expired", "warning",
                     "Permit deadline is already in the past.")
+        if fn == "permit2_approve" and args.get("expiration") is not None \
+                and int(args["expiration"]) < now:
+            _reason(reasons, "permit_expired", "warning",
+                    "Permit2 expiration is already in the past.")
         expected_to = intent.get("recipient")
         if expected_to and recipient:
             if not _ADDR_RE.match(str(expected_to)):
@@ -534,10 +593,7 @@ def evm_calldata_check(data: dict) -> dict:
                         "possible typo or address poisoning.")
         expected_amount = intent.get("amount")
         if expected_amount is not None and amount is not None:
-            try:
-                expected_amount = int(str(expected_amount))
-            except ValueError:
-                raise ValueError("intent.amount must be an integer") from None
+            expected_amount = int(str(expected_amount), 10)
             if amount != expected_amount:
                 _reason(reasons, "amount_mismatch", "critical",
                         f"Calldata amount {amount} does not match "
