@@ -96,7 +96,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(PAID_PATHS, ["/v1/check", "/v1/extract",
                                       "/v1/korean-text", "/v1/business-days",
                                       "/v1/html-to-markdown", "/v1/json-fix",
-                                      "/v1/csv-check"])
+                                      "/v1/csv-check",
+                                      "/v1/x402-quote-check",
+                                      "/v1/rag-preflight",
+                                      "/v1/payload-preflight",
+                                      "/v1/evm-calldata-check"])
         prices = route_prices({"PRICE_USD": "0.02",
                                "PRICE_KOREAN_TEXT_USD": "0.003"})
         self.assertEqual(prices["check"], "0.02")  # legacy env honored
